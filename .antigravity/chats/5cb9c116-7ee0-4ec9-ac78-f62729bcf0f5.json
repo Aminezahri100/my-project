@@ -52,6 +52,18 @@
       "created_at": "2026-12-08T17:50:50.169Z",
       "sender": "macOS",
       "is_cancelled": false
+    },
+    {
+      "id": "c393a065-d2d8-48a2-821f-87fa49be1e21",
+      "role": "user",
+      "content": "también pon ajustes donde la persona pueda editar su perfil y cambiar fondo de pantalla en chat. también quiero que agas barra de navegación liquid glass que sale home o chat o ajustes",
+      "status": "pending",
+      "model": "gemini-4-hydrogen-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-08T17:53:58.520Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }
