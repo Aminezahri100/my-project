@@ -336,13 +336,48 @@
       .replace(/'/g, "&#39;");
   }
 
-  function formatMessageText(text) {
-    const escaped = escapeHtml(text);
-    // Convertir URLs seguras http/https en enlaces clicables
-    return escaped.replace(
-      /(https?:\/\/[^\s<]+)/g,
-      '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
-    );
+  function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function highlightEscapedText(escapedText, query) {
+    if (!query) return escapedText;
+    const escapedQuery = escapeHtml(query);
+    const regex = new RegExp(`(${escapeRegExp(escapedQuery)})`, "gi");
+    return escapedText.replace(regex, '<mark class="search-mark">$1</mark>');
+  }
+
+  function formatMessageText(text, highlightQuery = "") {
+    const urlRegex = /(https?:\/\/[^\s<]+)/g;
+    const parts = String(text).split(urlRegex);
+    return parts
+      .map((part, idx) => {
+        const escaped = escapeHtml(part);
+        if (idx % 2 === 1) {
+          return `<a href="${escaped}" target="_blank" rel="noopener noreferrer">${highlightEscapedText(escaped, highlightQuery)}</a>`;
+        }
+        return highlightEscapedText(escaped, highlightQuery);
+      })
+      .join("");
+  }
+
+  function showToast(message) {
+    if (!els.toast) return;
+    els.toast.textContent = message;
+    els.toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      els.toast.classList.add("hidden");
+    }, 2400);
+  }
+
+  function openConfirmModal({ title, message, confirmLabel = "Confirmar", onConfirm }) {
+    els.confirmModalTitle.textContent = title;
+    els.confirmModalMessage.textContent = message;
+    els.confirmAcceptBtn.textContent = confirmLabel;
+    pendingConfirmAction = onConfirm;
+    els.confirmModal.classList.remove("hidden");
+    els.confirmAcceptBtn.focus();
   }
 
   function formatTime(ts) {
@@ -394,7 +429,13 @@
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      const ctx = sharedAudioCtx;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
