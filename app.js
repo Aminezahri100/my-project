@@ -1,0 +1,1378 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "pulsochat_state_v1";
+  const CHANNEL_NAME = "pulsochat_sync_v1";
+  const TAB_ID = "tab_" + Math.random().toString(36).slice(2, 10);
+
+  const AVATAR_COLORS = [
+    "#2563eb",
+    "#0891b2",
+    "#7c3aed",
+    "#db2777",
+    "#ea580c",
+    "#059669",
+    "#4f46e5",
+    "#d97706",
+  ];
+
+  const EMOJIS = [
+    "😀", "😄", "😂", "🥹", "😍", "🤩", "😎",
+    "🤔", "🙌", "👏", "👍", "👎", "❤️", "🔥",
+    "🎉", "✨", "🚀", "💡", "👀", "🙏", "💯",
+    "😅", "😢", "😮", "🤝", "✅", "⚡", "☕",
+  ];
+
+  const now = Date.now();
+  const min = 60 * 1000;
+  const hour = 60 * min;
+
+  function createInitialState() {
+    return {
+      user: {
+        name: "Tú",
+        color: "#2563eb",
+      },
+      settings: {
+        theme: "light",
+        sound: true,
+        autoReply: true,
+      },
+      activeChatId: "chat_sofia",
+      chats: [
+        {
+          id: "chat_ia",
+          name: "Asistente Pulso",
+          type: "bot",
+          subtitle: "Asistente inteligente · siempre activo",
+          color: "#7c3aed",
+          online: true,
+          unread: 0,
+          members: ["Asistente Pulso"],
+          messages: [
+            {
+              id: "m_ia_1",
+              sender: "Asistente Pulso",
+              isMe: false,
+              text: "¡Hola! Soy tu asistente integrado en PulsoChat. Puedo ayudarte a redactar mensajes, resumir ideas, darte recomendaciones o simplemente conversar. ¿En qué te ayudo hoy?",
+              timestamp: now - 3 * hour,
+              status: "read",
+              reactions: { "✨": ["other"] },
+            },
+          ],
+        },
+        {
+          id: "chat_sofia",
+          name: "Sofía Mendoza",
+          type: "dm",
+          subtitle: "En línea",
+          color: "#0891b2",
+          online: true,
+          unread: 1,
+          members: ["Sofía Mendoza"],
+          messages: [
+            {
+              id: "m_sof_1",
+              sender: "Sofía Mendoza",
+              isMe: false,
+              text: "¡Hola! ¿Ya pudiste revisar el diseño nuevo de la app?",
+              timestamp: now - 52 * min,
+              status: "read",
+              reactions: {},
+            },
+            {
+              id: "m_sof_2",
+              sender: "Tú",
+              isMe: true,
+              text: "Sí, justo estoy ajustando los últimos detalles de la vista de mensajes.",
+              timestamp: now - 47 * min,
+              status: "read",
+              reactions: { "🔥": ["other"] },
+            },
+            {
+              id: "m_sof_3",
+              sender: "Sofía Mendoza",
+              isMe: false,
+              text: "Genial 🙌 Cuando quieras me pasas captura por aquí o lo probamos en vivo.",
+              timestamp: now - 14 * min,
+              status: "read",
+              reactions: {},
+            },
+          ],
+        },
+        {
+          id: "chat_equipo",
+          name: "Equipo Producto",
+          type: "group",
+          subtitle: "4 participantes · Sofía, Mateo, Lucas y tú",
+          color: "#059669",
+          online: true,
+          unread: 2,
+          members: ["Sofía Mendoza", "Mateo Rojas", "Lucas Vega"],
+          messages: [
+            {
+              id: "m_eq_1",
+              sender: "Mateo Rojas",
+              isMe: false,
+              text: "Buenos días equipo ☕ Hoy cerramos las pruebas de notificaciones y modo oscuro.",
+              timestamp: now - 2 * hour,
+              status: "read",
+              reactions: { "👍": ["other", "me"] },
+            },
+            {
+              id: "m_eq_2",
+              sender: "Lucas Vega",
+              isMe: false,
+              text: "Por mi lado ya subí el soporte para arrastrar y soltar imágenes en el chat.",
+              timestamp: now - 35 * min,
+              status: "read",
+              reactions: { "🚀": ["other"] },
+            },
+            {
+              id: "m_eq_3",
+              sender: "Sofía Mendoza",
+              isMe: false,
+              text: "¡Excelente! ¿Hacemos una revisión rápida a las 5?",
+              timestamp: now - 8 * min,
+              status: "read",
+              reactions: {},
+            },
+          ],
+        },
+        {
+          id: "chat_carlos",
+          name: "Carlos Rivera",
+          type: "dm",
+          subtitle: "Últ. vez hoy a las 14:20",
+          color: "#ea580c",
+          online: false,
+          unread: 0,
+          members: ["Carlos Rivera"],
+          messages: [
+            {
+              id: "m_car_1",
+              sender: "Tú",
+              isMe: true,
+              text: "Carlos, te dejé el enlace del documento en la carpeta compartida.",
+              timestamp: now - 26 * hour,
+              status: "read",
+              reactions: {},
+            },
+            {
+              id: "m_car_2",
+              sender: "Carlos Rivera",
+              isMe: false,
+              text: "¡Recibido! Gracias por avisar, lo leo más tarde.",
+              timestamp: now - 25 * hour,
+              status: "read",
+              reactions: { "👍": ["me"] },
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  let state = loadState();
+  let currentFilter = "all";
+  let chatSearchQuery = "";
+  let inChatQuery = "";
+  let replyingToId = null;
+  let pendingAttachment = null; // { dataUrl, name, sizeLabel }
+  let reactionTargetMsgId = null;
+  const typingChats = new Set();
+
+  // Canal multi-pestaña
+  const syncChannel = typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel(CHANNEL_NAME)
+    : null;
+
+  // Referencias DOM
+  const els = {
+    appShell: document.getElementById("appShell"),
+    myAvatar: document.getElementById("myAvatar"),
+    myDisplayName: document.getElementById("myDisplayName"),
+    openProfileBtn: document.getElementById("openProfileBtn"),
+    themeToggleBtn: document.getElementById("themeToggleBtn"),
+    newChatBtn: document.getElementById("newChatBtn"),
+    chatSearchInput: document.getElementById("chatSearchInput"),
+    filterPills: document.querySelectorAll(".filter-pills .pill"),
+    chatList: document.getElementById("chatList"),
+
+    mobileBackBtn: document.getElementById("mobileBackBtn"),
+    activeChatAvatar: document.getElementById("activeChatAvatar"),
+    activeChatTitle: document.getElementById("activeChatTitle"),
+    activeChatSubtitle: document.getElementById("activeChatSubtitle"),
+    toggleSearchInChatBtn: document.getElementById("toggleSearchInChatBtn"),
+    toggleAutoReplyBtn: document.getElementById("toggleAutoReplyBtn"),
+    toggleInfoDrawerBtn: document.getElementById("toggleInfoDrawerBtn"),
+
+    inChatSearchBar: document.getElementById("inChatSearchBar"),
+    inChatSearchInput: document.getElementById("inChatSearchInput"),
+    inChatSearchCount: document.getElementById("inChatSearchCount"),
+    closeInChatSearchBtn: document.getElementById("closeInChatSearchBtn"),
+
+    messagesViewport: document.getElementById("messagesViewport"),
+    dropOverlay: document.getElementById("dropOverlay"),
+    messagesContainer: document.getElementById("messagesContainer"),
+
+    replyBanner: document.getElementById("replyBanner"),
+    replyBannerSender: document.getElementById("replyBannerSender"),
+    replyBannerText: document.getElementById("replyBannerText"),
+    cancelReplyBtn: document.getElementById("cancelReplyBtn"),
+
+    attachmentPreview: document.getElementById("attachmentPreview"),
+    attachmentThumb: document.getElementById("attachmentThumb"),
+    attachmentName: document.getElementById("attachmentName"),
+    attachmentSize: document.getElementById("attachmentSize"),
+    removeAttachmentBtn: document.getElementById("removeAttachmentBtn"),
+
+    emojiPopover: document.getElementById("emojiPopover"),
+    emojiGrid: document.getElementById("emojiGrid"),
+    emojiToggleBtn: document.getElementById("emojiToggleBtn"),
+    imageInput: document.getElementById("imageInput"),
+    attachBtn: document.getElementById("attachBtn"),
+    messageInput: document.getElementById("messageInput"),
+    sendBtn: document.getElementById("sendBtn"),
+
+    infoDrawer: document.getElementById("infoDrawer"),
+    closeInfoDrawerBtn: document.getElementById("closeInfoDrawerBtn"),
+    infoDrawerBody: document.getElementById("infoDrawerBody"),
+
+    newChatModal: document.getElementById("newChatModal"),
+    newChatForm: document.getElementById("newChatForm"),
+    newChatName: document.getElementById("newChatName"),
+    newChatType: document.getElementById("newChatType"),
+    newChatSubtitle: document.getElementById("newChatSubtitle"),
+
+    profileModal: document.getElementById("profileModal"),
+    profileForm: document.getElementById("profileForm"),
+    profileNameInput: document.getElementById("profileNameInput"),
+    soundEnabledInput: document.getElementById("soundEnabledInput"),
+    autoReplyGlobalInput: document.getElementById("autoReplyGlobalInput"),
+    resetDemoBtn: document.getElementById("resetDemoBtn"),
+
+    lightboxModal: document.getElementById("lightboxModal"),
+    lightboxImg: document.getElementById("lightboxImg"),
+    closeLightboxBtn: document.getElementById("closeLightboxBtn"),
+
+    reactionPicker: document.getElementById("reactionPicker"),
+  };
+
+  // Persistencia
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return createInitialState();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.chats)) return createInitialState();
+      return parsed;
+    } catch {
+      return createInitialState();
+    }
+  }
+
+  function saveState(broadcast = true) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Si localStorage se llena por imágenes grandes, recortamos adjuntos más antiguos
+      pruneOldImages();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // Ignorar si aún excede
+      }
+    }
+    if (broadcast && syncChannel) {
+      syncChannel.postMessage({ type: "STATE_UPDATED", tabId: TAB_ID });
+    }
+  }
+
+  function pruneOldImages() {
+    for (const chat of state.chats) {
+      for (let i = 0; i < Math.max(0, chat.messages.length - 5); i++) {
+        if (chat.messages[i].image) {
+          chat.messages[i].image = null;
+          if (!chat.messages[i].text) {
+            chat.messages[i].text = "[Imagen archivada]";
+          }
+        }
+      }
+    }
+  }
+
+  // Utilidades
+  function getInitials(name) {
+    const clean = (name || "?").trim();
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatMessageText(text) {
+    const escaped = escapeHtml(text);
+    // Convertir URLs seguras http/https en enlaces clicables
+    return escaped.replace(
+      /(https?:\/\/[^\s<]+)/g,
+      '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
+    );
+  }
+
+  function formatTime(ts) {
+    return new Date(ts).toLocaleTimeString("es-ES", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function formatChatListTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    const today = new Date();
+    if (isSameDay(d, today)) return formatTime(ts);
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (isSameDay(d, yesterday)) return "Ayer";
+    return d.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit" });
+  }
+
+  function formatDateDivider(ts) {
+    const d = new Date(ts);
+    const today = new Date();
+    if (isSameDay(d, today)) return "Hoy";
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (isSameDay(d, yesterday)) return "Ayer";
+    return d.toLocaleDateString("es-ES", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+  }
+
+  function isSameDay(a, b) {
+    return (
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate()
+    );
+  }
+
+  function getActiveChat() {
+    return state.chats.find((c) => c.id === state.activeChatId) || state.chats[0] || null;
+  }
+
+  function playPopSound() {
+    if (!state.settings.sound) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(520, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(760, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.05, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.13);
+    } catch {
+      // Silencioso si el navegador bloquea AudioContext
+    }
+  }
+
+  // Tema y perfil
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", state.settings.theme);
+  }
+
+  function renderProfileHeader() {
+    els.myDisplayName.textContent = state.user.name;
+    els.myAvatar.textContent = getInitials(state.user.name);
+    els.myAvatar.style.background = state.user.color || "#2563eb";
+    els.toggleAutoReplyBtn.classList.toggle("active", Boolean(state.settings.autoReply));
+    els.toggleAutoReplyBtn.title = state.settings.autoReply
+      ? "Respuestas automáticas activadas"
+      : "Respuestas automáticas desactivadas";
+  }
+
+  // Renderizado de barra lateral
+  function renderChatList() {
+    const q = chatSearchQuery.trim().toLowerCase();
+
+    const sorted = [...state.chats].sort((a, b) => {
+      const la = a.messages[a.messages.length - 1]?.timestamp || 0;
+      const lb = b.messages[b.messages.length - 1]?.timestamp || 0;
+      return lb - la;
+    });
+
+    const filtered = sorted.filter((chat) => {
+      if (currentFilter === "unread" && chat.unread <= 0) return false;
+      if (currentFilter === "groups" && chat.type !== "group") return false;
+      if (!q) return true;
+      const matchName = chat.name.toLowerCase().includes(q);
+      const matchMsg = chat.messages.some((m) =>
+        (m.text || "").toLowerCase().includes(q)
+      );
+      return matchName || matchMsg;
+    });
+
+    if (filtered.length === 0) {
+      els.chatList.innerHTML = `<div class="empty-list-msg">No hay conversaciones que coincidan.</div>`;
+      return;
+    }
+
+    els.chatList.innerHTML = filtered
+      .map((chat) => {
+        const last = chat.messages[chat.messages.length - 1];
+        const isTyping = typingChats.has(chat.id);
+        let preview = "Sin mensajes aún";
+        if (isTyping) {
+          preview = "Escribiendo...";
+        } else if (last) {
+          const prefix =
+            last.isMe
+              ? "Tú: "
+              : chat.type === "group"
+                ? `${last.sender.split(" ")[0]}: `
+                : "";
+          const body = last.text
+            ? last.text
+            : last.image
+              ? "📷 Imagen"
+              : "";
+          preview = prefix + body;
+        }
+
+        const timeStr = last ? formatChatListTime(last.timestamp) : "";
+        const isActive = chat.id === state.activeChatId;
+
+        return `
+          <button
+            class="chat-item ${isActive ? "active" : ""}"
+            data-chat-id="${escapeHtml(chat.id)}"
+            type="button"
+            role="option"
+            aria-selected="${isActive}"
+          >
+            <span class="avatar-wrap">
+              <span class="avatar avatar-md" style="background:${escapeHtml(chat.color)}">
+                ${escapeHtml(getInitials(chat.name))}
+              </span>
+              ${chat.online ? '<span class="avatar-status" title="En línea"></span>' : ""}
+            </span>
+            <span class="chat-item-body">
+              <span class="chat-item-top">
+                <span class="chat-item-name">${escapeHtml(chat.name)}</span>
+                <span class="chat-item-time">${escapeHtml(timeStr)}</span>
+              </span>
+              <span class="chat-item-bottom">
+                <span class="chat-item-preview ${isTyping ? "typing" : ""}">${escapeHtml(preview)}</span>
+                ${chat.unread > 0 ? `<span class="unread-badge">${chat.unread}</span>` : ""}
+              </span>
+            </span>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  // Renderizado del chat activo
+  function renderActiveChat(scrollToBottom = true) {
+    const chat = getActiveChat();
+    if (!chat) {
+      els.activeChatTitle.textContent = "Sin conversaciones";
+      els.activeChatSubtitle.textContent = "Crea un chat nuevo con +";
+      els.messagesContainer.innerHTML = "";
+      return;
+    }
+
+    const isTyping = typingChats.has(chat.id);
+    els.activeChatAvatar.textContent = getInitials(chat.name);
+    els.activeChatAvatar.style.background = chat.color;
+    els.activeChatTitle.textContent = chat.name;
+    els.activeChatSubtitle.textContent = isTyping ? "escribiendo..." : chat.subtitle;
+    els.activeChatSubtitle.classList.toggle("typing", isTyping);
+
+    const q = inChatQuery.trim().toLowerCase();
+    let matchCount = 0;
+
+    let html = "";
+    let prevDateKey = null;
+
+    chat.messages.forEach((msg, idx) => {
+      const msgDate = new Date(msg.timestamp);
+      const dateKey = `${msgDate.getFullYear()}-${msgDate.getMonth()}-${msgDate.getDate()}`;
+      if (dateKey !== prevDateKey) {
+        html += `<div class="date-divider"><span>${escapeHtml(formatDateDivider(msg.timestamp))}</span></div>`;
+        prevDateKey = dateKey;
+      }
+
+      const prevMsg = chat.messages[idx - 1];
+      const sameSenderAsPrev =
+        prevMsg &&
+        prevMsg.isMe === msg.isMe &&
+        prevMsg.sender === msg.sender &&
+        msg.timestamp - prevMsg.timestamp < 5 * min &&
+        isSameDay(new Date(prevMsg.timestamp), msgDate);
+
+      const showAvatar = !msg.isMe && !sameSenderAsPrev;
+      const showSenderName = !msg.isMe && chat.type === "group" && !sameSenderAsPrev;
+
+      const isHit = q && (msg.text || "").toLowerCase().includes(q);
+      if (isHit) matchCount++;
+
+      const replyMsg = msg.replyToId
+        ? chat.messages.find((m) => m.id === msg.replyToId)
+        : null;
+
+      const reactionEntries = Object.entries(msg.reactions || {}).filter(
+        ([, users]) => Array.isArray(users) && users.length > 0
+      );
+
+      const checksHtml = msg.isMe
+        ? `<span class="read-checks ${msg.status === "read" ? "read" : ""}" title="${msg.status === "read" ? "Leído" : "Enviado"}">${msg.status === "read" ? "✓✓" : "✓"}</span>`
+        : "";
+
+      html += `
+        <div
+          class="msg-row ${msg.isMe ? "out" : "in"} ${!sameSenderAsPrev ? "spaced" : ""} ${isHit ? "search-hit" : ""}"
+          data-msg-id="${escapeHtml(msg.id)}"
+        >
+          ${
+            !msg.isMe
+              ? `<div class="msg-avatar-slot">
+                  ${
+                    showAvatar
+                      ? `<span class="avatar avatar-sm" style="background:${escapeHtml(colorForSender(msg.sender, chat.color))}">${escapeHtml(getInitials(msg.sender))}</span>`
+                      : ""
+                  }
+                </div>`
+              : ""
+          }
+          <div class="msg-bubble-wrap">
+            <div class="msg-bubble">
+              ${showSenderName ? `<div class="msg-sender-name">${escapeHtml(msg.sender)}</div>` : ""}
+              ${
+                replyMsg
+                  ? `<div class="msg-reply-quote" data-jump-msg="${escapeHtml(replyMsg.id)}">
+                      <strong>${escapeHtml(replyMsg.isMe ? state.user.name : replyMsg.sender)}</strong>
+                      <span>${escapeHtml(replyMsg.text || "📷 Imagen")}</span>
+                    </div>`
+                  : ""
+              }
+              ${
+                msg.image
+                  ? `<img class="msg-image" src="${escapeHtml(msg.image)}" alt="Imagen enviada" data-lightbox-src="${escapeHtml(msg.image)}" />`
+                  : ""
+              }
+              ${msg.text ? `<div class="msg-text">${formatMessageText(msg.text)}</div>` : ""}
+              <div class="msg-meta">
+                <span>${escapeHtml(formatTime(msg.timestamp))}</span>
+                ${checksHtml}
+              </div>
+            </div>
+            ${
+              reactionEntries.length > 0
+                ? `<div class="msg-reactions">
+                    ${reactionEntries
+                      .map(([emoji, users]) => {
+                        const mine = users.includes("me");
+                        return `<button class="reaction-chip ${mine ? "mine" : ""}" type="button" data-toggle-reaction="${escapeHtml(emoji)}" data-msg-id="${escapeHtml(msg.id)}">${emoji} <span>${users.length}</span></button>`;
+                      })
+                      .join("")}
+                  </div>`
+                : ""
+            }
+          </div>
+          <div class="msg-actions">
+            <button class="msg-action-btn" type="button" data-action="react" title="Reaccionar" aria-label="Reaccionar">😊</button>
+            <button class="msg-action-btn" type="button" data-action="reply" title="Responder" aria-label="Responder">↩</button>
+            <button class="msg-action-btn" type="button" data-action="copy" title="Copiar texto" aria-label="Copiar">⧉</button>
+            <button class="msg-action-btn" type="button" data-action="delete" title="Eliminar mensaje" aria-label="Eliminar">🗑</button>
+          </div>
+        </div>
+      `;
+    });
+
+    if (isTyping) {
+      html += `
+        <div class="typing-row">
+          <span class="avatar avatar-sm" style="background:${escapeHtml(chat.color)}">${escapeHtml(getInitials(chat.name))}</span>
+          <div class="typing-bubble" aria-label="Escribiendo">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      `;
+    }
+
+    els.messagesContainer.innerHTML = html;
+
+    if (q) {
+      els.inChatSearchCount.textContent = `${matchCount} coincidencia${matchCount === 1 ? "" : "s"}`;
+    } else {
+      els.inChatSearchCount.textContent = "";
+    }
+
+    if (scrollToBottom) {
+      els.messagesViewport.scrollTop = els.messagesViewport.scrollHeight;
+    }
+
+    if (!els.infoDrawer.classList.contains("hidden")) {
+      renderInfoDrawer();
+    }
+  }
+
+  function colorForSender(name, fallback) {
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+    }
+    return AVATAR_COLORS[hash % AVATAR_COLORS.length] || fallback;
+  }
+
+  function renderInfoDrawer() {
+    const chat = getActiveChat();
+    if (!chat) return;
+
+    const images = chat.messages.filter((m) => m.image).map((m) => m.image);
+    const participants = chat.type === "group"
+      ? [state.user.name, ...chat.members]
+      : [state.user.name, chat.name];
+
+    els.infoDrawerBody.innerHTML = `
+      <div class="drawer-hero">
+        <span class="avatar avatar-lg" style="background:${escapeHtml(chat.color)}">${escapeHtml(getInitials(chat.name))}</span>
+        <h3>${escapeHtml(chat.name)}</h3>
+        <p>${escapeHtml(chat.subtitle)}</p>
+      </div>
+
+      <div class="drawer-section">
+        <h4>Participantes (${participants.length})</h4>
+        <div class="member-list">
+          ${participants
+            .map(
+              (p) => `
+              <div class="member-row">
+                <span class="avatar avatar-sm" style="background:${escapeHtml(colorForSender(p, chat.color))}">${escapeHtml(getInitials(p))}</span>
+                <span>${escapeHtml(p)}</span>
+              </div>
+            `
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h4>Imágenes compartidas (${images.length})</h4>
+        ${
+          images.length > 0
+            ? `<div class="media-grid">${images
+                .slice(-9)
+                .reverse()
+                .map((src) => `<img src="${src}" alt="Media compartida" data-lightbox-src="${src}" />`)
+                .join("")}</div>`
+            : `<p style="margin:0;font-size:0.84rem;color:var(--text-muted)">Todavía no hay imágenes en este chat.</p>`
+        }
+      </div>
+
+      <div class="drawer-section">
+        <button class="btn secondary full-width" id="clearChatMsgsBtn" type="button">Vaciar mensajes de este chat</button>
+      </div>
+    `;
+
+    const clearBtn = document.getElementById("clearChatMsgsBtn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        if (!confirm(`¿Vaciar todos los mensajes de "${chat.name}"?`)) return;
+        chat.messages = [];
+        saveState();
+        renderChatList();
+        renderActiveChat();
+      });
+    }
+  }
+
+  // Envío de mensajes y respuestas inteligentes
+  function updateSendButtonState() {
+    const hasText = els.messageInput.value.trim().length > 0;
+    els.sendBtn.disabled = !hasText && !pendingAttachment;
+  }
+
+  function selectChat(chatId) {
+    state.activeChatId = chatId;
+    const chat = getActiveChat();
+    if (chat) {
+      chat.unread = 0;
+    }
+    replyingToId = null;
+    renderReplyBanner();
+    els.appShell.classList.add("mobile-chat-open");
+    saveState();
+    renderChatList();
+    renderActiveChat(true);
+    if (window.innerWidth > 820) {
+      els.messageInput.focus();
+    }
+  }
+
+  function sendMessage() {
+    const chat = getActiveChat();
+    if (!chat) return;
+
+    const text = els.messageInput.value.trim();
+    if (!text && !pendingAttachment) return;
+
+    const newMsg = {
+      id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      sender: state.user.name,
+      isMe: true,
+      text,
+      image: pendingAttachment ? pendingAttachment.dataUrl : null,
+      replyToId: replyingToId,
+      timestamp: Date.now(),
+      status: "sent",
+      reactions: {},
+    };
+
+    chat.messages.push(newMsg);
+
+    els.messageInput.value = "";
+    els.messageInput.style.height = "auto";
+    replyingToId = null;
+    pendingAttachment = null;
+    renderReplyBanner();
+    renderAttachmentPreview();
+    updateSendButtonState();
+
+    saveState();
+    renderChatList();
+    renderActiveChat(true);
+
+    // Simular entrega/lectura y respuesta si autoReply está activo
+    if (state.settings.autoReply) {
+      scheduleSimulatedReply(chat.id, newMsg);
+    } else {
+      setTimeout(() => {
+        newMsg.status = "read";
+        saveState();
+        if (state.activeChatId === chat.id) renderActiveChat(false);
+      }, 450);
+    }
+  }
+
+  function scheduleSimulatedReply(chatId, userMsg) {
+    const chat = state.chats.find((c) => c.id === chatId);
+    if (!chat) return;
+
+    setTimeout(() => {
+      userMsg.status = "read";
+      typingChats.add(chatId);
+      saveState(false);
+      renderChatList();
+      if (state.activeChatId === chatId) renderActiveChat(true);
+
+      const delay = 850 + Math.floor(Math.random() * 850);
+      setTimeout(() => {
+        typingChats.delete(chatId);
+        const replyData = generateContextualReply(chat, userMsg);
+        const incomingMsg = {
+          id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+          sender: replyData.sender,
+          isMe: false,
+          text: replyData.text,
+          timestamp: Date.now(),
+          status: "read",
+          reactions: {},
+        };
+
+        chat.messages.push(incomingMsg);
+        if (state.activeChatId !== chatId) {
+          chat.unread = (chat.unread || 0) + 1;
+        }
+        chat.online = true;
+
+        playPopSound();
+        saveState();
+        renderChatList();
+        if (state.activeChatId === chatId) renderActiveChat(true);
+      }, delay);
+    }, 450);
+  }
+
+  function generateContextualReply(chat, userMsg) {
+    const raw = (userMsg.text || "").trim();
+    const lower = raw.toLowerCase();
+
+    let sender = chat.name;
+    if (chat.type === "group" && chat.members && chat.members.length > 0) {
+      sender = chat.members[Math.floor(Math.random() * chat.members.length)];
+    }
+
+    if (userMsg.image && !raw) {
+      return {
+        sender,
+        text: "¡Buena imagen! Se ve súper clara 👍",
+      };
+    }
+
+    if (chat.type === "bot") {
+      if (/hola|buenas|hey|qué tal|que tal/.test(lower)) {
+        return {
+          sender,
+          text: `¡Hola, ${state.user.name}! 👋 ¿En qué trabajamos ahora? Puedes pedirme ideas, resúmenes o probar enviar imágenes.`,
+        };
+      }
+      if (/hora|fecha|día|hoy/.test(lower)) {
+        const nowStr = new Date().toLocaleString("es-ES", {
+          weekday: "long",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        return { sender, text: `Ahora mismo es ${nowStr}.` };
+      }
+      if (/ayuda|qué puedes|que puedes|funciones/.test(lower)) {
+        return {
+          sender,
+          text: "En PulsoChat puedes crear nuevos chats o grupos (+), responder mensajes concretos, añadir reacciones, arrastrar imágenes, alternar modo oscuro y abrir otra pestaña para chatear en tiempo real.",
+        };
+      }
+      if (/chiste|broma/.test(lower)) {
+        return {
+          sender,
+          text: "¿Qué le dice un bit al otro? Nos vemos en el bus 😄",
+        };
+      }
+      if (/gracias|genial|perfecto|excelente/.test(lower)) {
+        return {
+          sender,
+          text: "¡Con mucho gusto! Aquí sigo si necesitas algo más 🚀",
+        };
+      }
+      return {
+        sender,
+        text: `Entendido sobre "${raw.slice(0, 70)}${raw.length > 70 ? "..." : ""}". Si quieres, dime si necesitas que lo desarrollemos paso a paso o hagamos un resumen rápido.`,
+      };
+    }
+
+    // Respuestas naturales para DMs y grupos
+    if (/hola|buenos días|buenas tardes|buenas noches|hey/.test(lower)) {
+      return {
+        sender,
+        text: `¡Hola ${state.user.name}! ¿Cómo va todo por ahí? 😊`,
+      };
+    }
+    if (/\?$/.test(raw) || /qué opinas|cómo ves|puedes|cuándo|dónde/.test(lower)) {
+      const options = [
+        "Me parece muy buena idea, ¡por mí adelante!",
+        "Sí, lo reviso enseguida y te confirmo los detalles.",
+        "Totalmente de acuerdo, creo que así queda mucho más limpio.",
+      ];
+      return { sender, text: options[Math.floor(Math.random() * options.length)] };
+    }
+    if (/gracias|genial|listo|ok|vale|perfecto/.test(lower)) {
+      return {
+        sender,
+        text: "¡Perfecto! Cualquier cosa me escribes por aquí 👌",
+      };
+    }
+
+    const genericReplies = [
+      "Recibido, ¡me encanta cómo está quedando! 🔥",
+      "¡Anotado! Avísame cuando quieras dar el siguiente paso.",
+      "Qué bien suena eso 👏 Seguimos en contacto.",
+      "De acuerdo, lo tengo presente para hoy.",
+    ];
+    return {
+      sender,
+      text: genericReplies[Math.floor(Math.random() * genericReplies.length)],
+    };
+  }
+
+  // Responder y adjuntar imágenes
+  function renderReplyBanner() {
+    const chat = getActiveChat();
+    const target = replyingToId && chat
+      ? chat.messages.find((m) => m.id === replyingToId)
+      : null;
+
+    if (!target) {
+      els.replyBanner.classList.add("hidden");
+      return;
+    }
+
+    els.replyBannerSender.textContent =
+      "Respondiendo a " + (target.isMe ? state.user.name : target.sender);
+    els.replyBannerText.textContent = target.text || "📷 Imagen";
+    els.replyBanner.classList.remove("hidden");
+  }
+
+  function renderAttachmentPreview() {
+    if (!pendingAttachment) {
+      els.attachmentPreview.classList.add("hidden");
+      return;
+    }
+    els.attachmentThumb.src = pendingAttachment.dataUrl;
+    els.attachmentName.textContent = pendingAttachment.name;
+    els.attachmentSize.textContent = pendingAttachment.sizeLabel;
+    els.attachmentPreview.classList.remove("hidden");
+  }
+
+  function handleImageFile(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        // Redimensionar suavemente si es muy grande para mantener localStorage ágil
+        const maxDim = 960;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+        const kb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
+        pendingAttachment = {
+          dataUrl,
+          name: file.name || "imagen.jpg",
+          sizeLabel: `${kb} KB`,
+        };
+        renderAttachmentPreview();
+        updateSendButtonState();
+        els.messageInput.focus();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // Reacciones
+  function toggleReaction(msgId, emoji) {
+    const chat = getActiveChat();
+    if (!chat) return;
+    const msg = chat.messages.find((m) => m.id === msgId);
+    if (!msg) return;
+
+    msg.reactions = msg.reactions || {};
+    const list = msg.reactions[emoji] || [];
+    const idx = list.indexOf("me");
+    if (idx >= 0) {
+      list.splice(idx, 1);
+    } else {
+      list.push("me");
+    }
+    if (list.length === 0) {
+      delete msg.reactions[emoji];
+    } else {
+      msg.reactions[emoji] = list;
+    }
+
+    saveState();
+    renderActiveChat(false);
+  }
+
+  // Selector de emojis
+  function buildEmojiGrid() {
+    els.emojiGrid.innerHTML = EMOJIS.map(
+      (e) => `<button class="emoji-btn" type="button" data-insert-emoji="${e}">${e}</button>`
+    ).join("");
+  }
+
+  // Eventos
+  function bindEvents() {
+    // Selección de chat
+    els.chatList.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-chat-id]");
+      if (!btn) return;
+      selectChat(btn.dataset.chatId);
+    });
+
+    // Búsqueda y filtros
+    els.chatSearchInput.addEventListener("input", (e) => {
+      chatSearchQuery = e.target.value;
+      renderChatList();
+    });
+
+    els.filterPills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        els.filterPills.forEach((p) => p.classList.remove("active"));
+        pill.classList.add("active");
+        currentFilter = pill.dataset.filter;
+        renderChatList();
+      });
+    });
+
+    // Volver en móvil
+    els.mobileBackBtn.addEventListener("click", () => {
+      els.appShell.classList.remove("mobile-chat-open");
+    });
+
+    // Tema claro/oscuro
+    els.themeToggleBtn.addEventListener("click", () => {
+      state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
+      applyTheme();
+      saveState();
+    });
+
+    // Toggle respuestas automáticas desde cabecera
+    els.toggleAutoReplyBtn.addEventListener("click", () => {
+      state.settings.autoReply = !state.settings.autoReply;
+      renderProfileHeader();
+      saveState();
+    });
+
+    // Búsqueda en chat
+    els.toggleSearchInChatBtn.addEventListener("click", () => {
+      els.inChatSearchBar.classList.toggle("hidden");
+      if (!els.inChatSearchBar.classList.contains("hidden")) {
+        els.inChatSearchInput.focus();
+      } else {
+        inChatQuery = "";
+        els.inChatSearchInput.value = "";
+        renderActiveChat(false);
+      }
+    });
+
+    els.closeInChatSearchBtn.addEventListener("click", () => {
+      els.inChatSearchBar.classList.add("hidden");
+      inChatQuery = "";
+      els.inChatSearchInput.value = "";
+      renderActiveChat(false);
+    });
+
+    els.inChatSearchInput.addEventListener("input", (e) => {
+      inChatQuery = e.target.value;
+      renderActiveChat(false);
+    });
+
+    // Info drawer
+    els.toggleInfoDrawerBtn.addEventListener("click", () => {
+      els.infoDrawer.classList.toggle("hidden");
+      if (!els.infoDrawer.classList.contains("hidden")) {
+        renderInfoDrawer();
+      }
+    });
+
+    els.closeInfoDrawerBtn.addEventListener("click", () => {
+      els.infoDrawer.classList.add("hidden");
+    });
+
+    // Compositor
+    els.messageInput.addEventListener("input", () => {
+      els.messageInput.style.height = "auto";
+      els.messageInput.style.height = Math.min(els.messageInput.scrollHeight, 130) + "px";
+      updateSendButtonState();
+    });
+
+    els.messageInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    els.sendBtn.addEventListener("click", sendMessage);
+
+    // Pegar imagen desde portapapeles
+    els.messageInput.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          e.preventDefault();
+          handleImageFile(item.getAsFile());
+          break;
+        }
+      }
+    });
+
+    // Adjuntar archivo
+    els.attachBtn.addEventListener("click", () => els.imageInput.click());
+    els.imageInput.addEventListener("change", (e) => {
+      if (e.target.files[0]) handleImageFile(e.target.files[0]);
+      e.target.value = "";
+    });
+    els.removeAttachmentBtn.addEventListener("click", () => {
+      pendingAttachment = null;
+      renderAttachmentPreview();
+      updateSendButtonState();
+    });
+
+    // Drag & drop en viewport
+    els.messagesViewport.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      els.dropOverlay.classList.remove("hidden");
+    });
+    els.messagesViewport.addEventListener("dragleave", (e) => {
+      if (!els.messagesViewport.contains(e.relatedTarget)) {
+        els.dropOverlay.classList.add("hidden");
+      }
+    });
+    els.messagesViewport.addEventListener("drop", (e) => {
+      e.preventDefault();
+      els.dropOverlay.classList.add("hidden");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleImageFile(file);
+    });
+
+    // Cancelar respuesta
+    els.cancelReplyBtn.addEventListener("click", () => {
+      replyingToId = null;
+      renderReplyBanner();
+    });
+
+    // Emojis en compositor
+    els.emojiToggleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      els.emojiPopover.classList.toggle("hidden");
+    });
+
+    els.emojiGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-insert-emoji]");
+      if (!btn) return;
+      const emoji = btn.dataset.insertEmoji;
+      const input = els.messageInput;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
+      input.focus();
+      input.selectionStart = input.selectionEnd = start + emoji.length;
+      updateSendButtonState();
+    });
+
+    // Acciones dentro de mensajes (delegación)
+    els.messagesContainer.addEventListener("click", (e) => {
+      // Lightbox
+      const img = e.target.closest("[data-lightbox-src]");
+      if (img) {
+        openLightbox(img.dataset.lightboxSrc);
+        return;
+      }
+
+      // Saltar al mensaje citado
+      const jump = e.target.closest("[data-jump-msg]");
+      if (jump) {
+        const targetEl = els.messagesContainer.querySelector(
+          `[data-msg-id="${CSS.escape(jump.dataset.jumpMsg)}"]`
+        );
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        return;
+      }
+
+      // Toggle chip de reacción existente
+      const chip = e.target.closest("[data-toggle-reaction]");
+      if (chip) {
+        toggleReaction(chip.dataset.msgId, chip.dataset.toggleReaction);
+        return;
+      }
+
+      // Botones de acción al pasar el cursor
+      const actionBtn = e.target.closest("[data-action]");
+      if (!actionBtn) return;
+
+      const row = actionBtn.closest("[data-msg-id]");
+      const msgId = row?.dataset.msgId;
+      const chat = getActiveChat();
+      const msg = chat?.messages.find((m) => m.id === msgId);
+      if (!msg) return;
+
+      const action = actionBtn.dataset.action;
+      if (action === "reply") {
+        replyingToId = msg.id;
+        renderReplyBanner();
+        els.messageInput.focus();
+      } else if (action === "copy") {
+        if (msg.text && navigator.clipboard) {
+          navigator.clipboard.writeText(msg.text).catch(() => {});
+        }
+      } else if (action === "delete") {
+        chat.messages = chat.messages.filter((m) => m.id !== msg.id);
+        saveState();
+        renderChatList();
+        renderActiveChat(false);
+      } else if (action === "react") {
+        e.stopPropagation();
+        reactionTargetMsgId = msg.id;
+        const rect = actionBtn.getBoundingClientRect();
+        els.reactionPicker.style.top = Math.max(10, rect.top - 46) + "px";
+        els.reactionPicker.style.left = Math.min(window.innerWidth - 230, Math.max(10, rect.left - 80)) + "px";
+        els.reactionPicker.classList.remove("hidden");
+      }
+    });
+
+    // Lightbox desde info drawer
+    els.infoDrawerBody.addEventListener("click", (e) => {
+      const img = e.target.closest("[data-lightbox-src]");
+      if (img) openLightbox(img.dataset.lightboxSrc);
+    });
+
+    // Picker flotante de reacciones
+    els.reactionPicker.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-emoji]");
+      if (!btn || !reactionTargetMsgId) return;
+      toggleReaction(reactionTargetMsgId, btn.dataset.emoji);
+      els.reactionPicker.classList.add("hidden");
+      reactionTargetMsgId = null;
+    });
+
+    // Cerrar popovers al hacer clic fuera
+    document.addEventListener("click", (e) => {
+      if (!els.emojiPopover.contains(e.target) && e.target !== els.emojiToggleBtn) {
+        els.emojiPopover.classList.add("hidden");
+      }
+      if (!els.reactionPicker.contains(e.target)) {
+        els.reactionPicker.classList.add("hidden");
+      }
+    });
+
+    // Modales
+    document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById(btn.dataset.closeModal).classList.add("hidden");
+      });
+    });
+
+    els.newChatBtn.addEventListener("click", () => {
+      els.newChatForm.reset();
+      els.newChatModal.classList.remove("hidden");
+      els.newChatName.focus();
+    });
+
+    els.newChatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = els.newChatName.value.trim();
+      if (!name) return;
+      const type = els.newChatType.value;
+      const subtitle =
+        els.newChatSubtitle.value.trim() ||
+        (type === "group" ? "Grupo nuevo" : "En línea");
+      const color = AVATAR_COLORS[state.chats.length % AVATAR_COLORS.length];
+
+      const newChat = {
+        id: "chat_" + Date.now(),
+        name,
+        type,
+        subtitle,
+        color,
+        online: true,
+        unread: 0,
+        members: type === "group" ? [name, "Sofía Mendoza"] : [name],
+        messages: [
+          {
+            id: "m_welcome_" + Date.now(),
+            sender: name,
+            isMe: false,
+            text:
+              type === "group"
+                ? `¡Grupo "${name}" creado! Ya puedes enviar el primer mensaje.`
+                : `¡Hola ${state.user.name}! Acabamos de abrir este chat.`,
+            timestamp: Date.now(),
+            status: "read",
+            reactions: {},
+          },
+        ],
+      };
+
+      state.chats.unshift(newChat);
+      els.newChatModal.classList.add("hidden");
+      selectChat(newChat.id);
+    });
+
+    // Perfil
+    els.openProfileBtn.addEventListener("click", () => {
+      els.profileNameInput.value = state.user.name;
+      els.soundEnabledInput.checked = Boolean(state.settings.sound);
+      els.autoReplyGlobalInput.checked = Boolean(state.settings.autoReply);
+      els.profileModal.classList.remove("hidden");
+      els.profileNameInput.focus();
+    });
+
+    els.profileForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = els.profileNameInput.value.trim();
+      if (name) state.user.name = name;
+      state.settings.sound = els.soundEnabledInput.checked;
+      state.settings.autoReply = els.autoReplyGlobalInput.checked;
+      els.profileModal.classList.add("hidden");
+      renderProfileHeader();
+      saveState();
+      renderChatList();
+      renderActiveChat(false);
+    });
+
+    els.resetDemoBtn.addEventListener("click", () => {
+      if (!confirm("¿Restablecer todas las conversaciones de demostración?")) return;
+      state = createInitialState();
+      els.profileModal.classList.add("hidden");
+      applyTheme();
+      renderProfileHeader();
+      saveState();
+      renderChatList();
+      renderActiveChat(true);
+    });
+
+    // Lightbox
+    els.closeLightboxBtn.addEventListener("click", () => {
+      els.lightboxModal.classList.add("hidden");
+    });
+    els.lightboxModal.addEventListener("click", (e) => {
+      if (e.target === els.lightboxModal) {
+        els.lightboxModal.classList.add("hidden");
+      }
+    });
+
+    // Sincronización multi-pestaña
+    if (syncChannel) {
+      syncChannel.addEventListener("message", (event) => {
+        if (event.data?.type === "STATE_UPDATED" && event.data.tabId !== TAB_ID) {
+          const prevActive = state.activeChatId;
+          state = loadState();
+          state.activeChatId = prevActive;
+          applyTheme();
+          renderProfileHeader();
+          renderChatList();
+          renderActiveChat(true);
+        }
+      });
+    }
+  }
+
+  function openLightbox(src) {
+    els.lightboxImg.src = src;
+    els.lightboxModal.classList.remove("hidden");
+  }
+
+  // Inicialización
+  applyTheme();
+  buildEmojiGrid();
+  renderProfileHeader();
+  bindEvents();
+  renderChatList();
+  renderActiveChat(true);
+  updateSendButtonState();
+})();
