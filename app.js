@@ -731,6 +731,7 @@
         `;
       })
       .join("");
+    updateNavUnreadBadge();
   }
 
   function renderSettingsView() {
@@ -1026,6 +1027,7 @@
         `;
       })
       .join("");
+    updateNavUnreadBadge();
   }
 
   function setComposerDisabled(disabled) {
@@ -1596,7 +1598,7 @@
     els.attachmentPreview.classList.remove("hidden");
   }
 
-  function handleImageFile(file) {
+  function compressImageFile(file, maxDim, quality, onDone) {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       showToast("Solo se admiten archivos de imagen");
@@ -1607,8 +1609,6 @@
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        // Redimensionar suavemente si es muy grande para mantener localStorage ágil
-        const maxDim = 960;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           const ratio = Math.min(maxDim / width, maxDim / height);
@@ -1620,20 +1620,26 @@
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
-        const kb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
-        pendingAttachment = {
-          dataUrl,
-          name: file.name || "imagen.jpg",
-          sizeLabel: `${kb} KB`,
-        };
-        renderAttachmentPreview();
-        updateSendButtonState();
-        els.messageInput.focus();
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        onDone(dataUrl);
       };
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
+  }
+
+  function handleImageFile(file) {
+    compressImageFile(file, 960, 0.84, (dataUrl) => {
+      const kb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
+      pendingAttachment = {
+        dataUrl,
+        name: file.name || "imagen.jpg",
+        sizeLabel: `${kb} KB`,
+      };
+      renderAttachmentPreview();
+      updateSendButtonState();
+      els.messageInput.focus();
+    });
   }
 
   // Reacciones
@@ -2210,7 +2216,7 @@
       showToast("Perfil actualizado");
     });
 
-    els.resetDemoBtn.addEventListener("click", () => {
+    function confirmResetDemo() {
       openConfirmModal({
         title: "Restablecer demo",
         message: "¿Restablecer todas las conversaciones de demostración a su estado inicial?",
@@ -2220,14 +2226,151 @@
           state = createInitialState();
           els.profileModal.classList.add("hidden");
           applyTheme();
+          applyChatWallpaper();
           renderProfileHeader();
           saveState();
           renderChatList();
           renderActiveChat(true);
+          if (activeView === "home") renderHomeView();
+          if (activeView === "settings") renderSettingsView();
           openPhoneAuth();
           showToast("Demo restablecida");
         },
       });
+    }
+
+    els.resetDemoBtn.addEventListener("click", confirmResetDemo);
+    els.settingsResetDemoBtn.addEventListener("click", confirmResetDemo);
+
+    // Barra de navegación Liquid Glass
+    els.navItems.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchView(btn.dataset.navView);
+      });
+    });
+
+    // Vista Home
+    els.homeGoSettingsBtn.addEventListener("click", () => switchView("settings"));
+    els.homeNewChatBtn.addEventListener("click", () => {
+      switchView("chat");
+      els.newChatForm.reset();
+      els.newChatModal.classList.remove("hidden");
+      els.newChatName.focus();
+    });
+    els.qaLastChatBtn.addEventListener("click", () => switchView("chat"));
+    els.qaWallpaperBtn.addEventListener("click", () => switchView("settings"));
+    els.qaPhoneBtn.addEventListener("click", () => openPhoneAuth());
+    els.homeViewAllChatsBtn.addEventListener("click", () => {
+      els.appShell.classList.remove("mobile-chat-open");
+      switchView("chat");
+    });
+    els.homeRecentChats.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-home-chat-id]");
+      if (!card) return;
+      selectChat(card.dataset.homeChatId);
+      switchView("chat");
+    });
+
+    // Vista Ajustes: Perfil
+    els.uploadAvatarBtn.addEventListener("click", () => els.settingsAvatarInput.click());
+    els.settingsAvatarInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      compressImageFile(file, 320, 0.86, (dataUrl) => {
+        state.user.avatarImage = dataUrl;
+        saveState();
+        renderProfileHeader();
+        renderSettingsView();
+        showToast("Foto de perfil actualizada");
+      });
+    });
+
+    els.removeAvatarBtn.addEventListener("click", () => {
+      state.user.avatarImage = null;
+      saveState();
+      renderProfileHeader();
+      renderSettingsView();
+      showToast("Foto de perfil eliminada");
+    });
+
+    els.settingsColorSwatches.addEventListener("click", (e) => {
+      const swatch = e.target.closest("[data-avatar-color]");
+      if (!swatch) return;
+      state.user.color = swatch.dataset.avatarColor;
+      saveState();
+      renderProfileHeader();
+      renderSettingsView();
+    });
+
+    els.settingsOpenPhoneBtn.addEventListener("click", () => openPhoneAuth());
+
+    els.settingsProfileForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = els.settingsNameInput.value.trim();
+      if (name) state.user.name = name;
+      state.user.bio = els.settingsBioInput.value.trim() || "Disponible";
+      saveState();
+      renderProfileHeader();
+      renderChatList();
+      renderActiveChat(false);
+      renderSettingsView();
+      showToast("Perfil guardado");
+    });
+
+    // Vista Ajustes: Fondo de pantalla del chat
+    els.wallpaperPresetsGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-wallpaper-id]");
+      if (!btn) return;
+      state.settings.chatWallpaper = btn.dataset.wallpaperId;
+      applyChatWallpaper();
+      saveState();
+      renderSettingsView();
+      showToast("Fondo del chat actualizado");
+    });
+
+    els.uploadWallpaperBtn.addEventListener("click", () => els.wallpaperFileInput.click());
+    els.wallpaperFileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      compressImageFile(file, 1280, 0.82, (dataUrl) => {
+        state.settings.chatWallpaperImage = dataUrl;
+        state.settings.chatWallpaper = "custom";
+        applyChatWallpaper();
+        saveState();
+        renderSettingsView();
+        showToast("Fondo personalizado aplicado");
+      });
+    });
+
+    els.clearWallpaperImageBtn.addEventListener("click", () => {
+      state.settings.chatWallpaperImage = null;
+      if (state.settings.chatWallpaper === "custom") {
+        state.settings.chatWallpaper = "default";
+      }
+      applyChatWallpaper();
+      saveState();
+      renderSettingsView();
+      showToast("Imagen de fondo eliminada");
+    });
+
+    // Vista Ajustes: Preferencias
+    els.settingsThemeToggle.addEventListener("change", () => {
+      state.settings.theme = els.settingsThemeToggle.checked ? "dark" : "light";
+      applyTheme();
+      saveState();
+    });
+
+    els.settingsSoundToggle.addEventListener("change", () => {
+      state.settings.sound = els.settingsSoundToggle.checked;
+      saveState();
+    });
+
+    els.settingsAutoReplyToggle.addEventListener("change", () => {
+      state.settings.autoReply = els.settingsAutoReplyToggle.checked;
+      renderProfileHeader();
+      saveState();
     });
 
     // Lightbox
@@ -2266,9 +2409,12 @@
           state = loadState();
           state.activeChatId = prevActive;
           applyTheme();
+          applyChatWallpaper();
           renderProfileHeader();
           renderChatList();
           renderActiveChat(true);
+          if (activeView === "home") renderHomeView();
+          if (activeView === "settings") renderSettingsView();
         }
       });
     }
@@ -2281,6 +2427,7 @@
 
   // Inicialización
   applyTheme();
+  applyChatWallpaper();
   populateCountries();
   buildEmojiGrid();
   renderProfileHeader();
@@ -2288,6 +2435,7 @@
   renderChatList();
   renderActiveChat(true);
   updateSendButtonState();
+  switchView("chat");
   if (!state.user.phoneVerified && !state.user.authDismissed) {
     openPhoneAuth();
   }
