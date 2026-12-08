@@ -340,11 +340,17 @@
     return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
-  function highlightEscapedText(escapedText, query) {
-    if (!query) return escapedText;
-    const escapedQuery = escapeHtml(query);
-    const regex = new RegExp(`(${escapeRegExp(escapedQuery)})`, "gi");
-    return escapedText.replace(regex, '<mark class="search-mark">$1</mark>');
+  function highlightRawText(rawText, query) {
+    if (!query) return escapeHtml(rawText);
+    const regex = new RegExp(`(${escapeRegExp(query)})`, "gi");
+    return String(rawText)
+      .split(regex)
+      .map((part, idx) =>
+        idx % 2 === 1
+          ? `<mark class="search-mark">${escapeHtml(part)}</mark>`
+          : escapeHtml(part)
+      )
+      .join("");
   }
 
   function formatMessageText(text, highlightQuery = "") {
@@ -352,11 +358,11 @@
     const parts = String(text).split(urlRegex);
     return parts
       .map((part, idx) => {
-        const escaped = escapeHtml(part);
         if (idx % 2 === 1) {
-          return `<a href="${escaped}" target="_blank" rel="noopener noreferrer">${highlightEscapedText(escaped, highlightQuery)}</a>`;
+          const escapedUrl = escapeHtml(part);
+          return `<a href="${escapedUrl}" target="_blank" rel="noopener noreferrer">${highlightRawText(part, highlightQuery)}</a>`;
         }
-        return highlightEscapedText(escaped, highlightQuery);
+        return highlightRawText(part, highlightQuery);
       })
       .join("");
   }
@@ -548,15 +554,67 @@
       .join("");
   }
 
+  function setComposerDisabled(disabled) {
+    els.messageInput.disabled = disabled;
+    els.attachBtn.disabled = disabled;
+    els.emojiToggleBtn.disabled = disabled;
+    if (disabled) {
+      els.sendBtn.disabled = true;
+    } else {
+      updateSendButtonState();
+    }
+  }
+
+  function updateScrollBottomButton() {
+    if (!els.scrollToBottomBtn) return;
+    const vp = els.messagesViewport;
+    const distFromBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
+    els.scrollToBottomBtn.classList.toggle("hidden", distFromBottom < 140);
+  }
+
+  function jumpToMessage(msgId) {
+    if (!msgId) return;
+    const targetEl = els.messagesContainer.querySelector(
+      `[data-msg-id="${CSS.escape(msgId)}"]`
+    );
+    if (!targetEl) return;
+    targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    targetEl.classList.remove("jump-highlight");
+    void targetEl.offsetWidth;
+    targetEl.classList.add("jump-highlight");
+    setTimeout(() => targetEl.classList.remove("jump-highlight"), 1400);
+  }
+
+  function navigateInChatSearch(delta) {
+    if (inChatSearchMatches.length === 0) return;
+    inChatSearchIdx =
+      (inChatSearchIdx + delta + inChatSearchMatches.length) % inChatSearchMatches.length;
+    const targetId = inChatSearchMatches[inChatSearchIdx];
+    renderActiveChat(false);
+    jumpToMessage(targetId);
+  }
+
   // Renderizado del chat activo
   function renderActiveChat(scrollToBottom = true) {
     const chat = getActiveChat();
     if (!chat) {
+      els.activeChatAvatar.textContent = "?";
+      els.activeChatAvatar.style.background = "#64748b";
       els.activeChatTitle.textContent = "Sin conversaciones";
       els.activeChatSubtitle.textContent = "Crea un chat nuevo con +";
+      els.activeChatSubtitle.classList.remove("typing");
       els.messagesContainer.innerHTML = "";
+      inChatSearchMatches = [];
+      inChatSearchIdx = -1;
+      els.inChatSearchCount.textContent = "";
+      els.searchPrevBtn.disabled = true;
+      els.searchNextBtn.disabled = true;
+      setComposerDisabled(true);
+      updateScrollBottomButton();
       return;
     }
+
+    setComposerDisabled(false);
 
     const isTyping = typingChats.has(chat.id);
     els.activeChatAvatar.textContent = getInitials(chat.name);
@@ -565,8 +623,26 @@
     els.activeChatSubtitle.textContent = isTyping ? "escribiendo..." : chat.subtitle;
     els.activeChatSubtitle.classList.toggle("typing", isTyping);
 
-    const q = inChatQuery.trim().toLowerCase();
-    let matchCount = 0;
+    const rawQuery = inChatQuery.trim();
+    const q = rawQuery.toLowerCase();
+    inChatSearchMatches = [];
+    if (q) {
+      for (const m of chat.messages) {
+        if ((m.text || "").toLowerCase().includes(q)) {
+          inChatSearchMatches.push(m.id);
+        }
+      }
+      if (inChatSearchMatches.length === 0) {
+        inChatSearchIdx = -1;
+      } else if (inChatSearchIdx < 0 || inChatSearchIdx >= inChatSearchMatches.length) {
+        inChatSearchIdx = inChatSearchMatches.length - 1;
+      }
+    } else {
+      inChatSearchIdx = -1;
+    }
+
+    const currentSearchId =
+      inChatSearchIdx >= 0 ? inChatSearchMatches[inChatSearchIdx] : null;
 
     let html = "";
     let prevDateKey = null;
@@ -591,7 +667,7 @@
       const showSenderName = !msg.isMe && chat.type === "group" && !sameSenderAsPrev;
 
       const isHit = q && (msg.text || "").toLowerCase().includes(q);
-      if (isHit) matchCount++;
+      const isCurrentSearch = isHit && msg.id === currentSearchId;
 
       const replyMsg = msg.replyToId
         ? chat.messages.find((m) => m.id === msg.replyToId)
@@ -607,7 +683,7 @@
 
       html += `
         <div
-          class="msg-row ${msg.isMe ? "out" : "in"} ${!sameSenderAsPrev ? "spaced" : ""} ${isHit ? "search-hit" : ""}"
+          class="msg-row ${msg.isMe ? "out" : "in"} ${!sameSenderAsPrev ? "spaced" : ""} ${isHit ? "search-hit" : ""} ${isCurrentSearch ? "search-current" : ""}"
           data-msg-id="${escapeHtml(msg.id)}"
         >
           ${
@@ -637,7 +713,7 @@
                   ? `<img class="msg-image" src="${escapeHtml(msg.image)}" alt="Imagen enviada" data-lightbox-src="${escapeHtml(msg.image)}" />`
                   : ""
               }
-              ${msg.text ? `<div class="msg-text">${formatMessageText(msg.text)}</div>` : ""}
+              ${msg.text ? `<div class="msg-text">${formatMessageText(msg.text, rawQuery)}</div>` : ""}
               <div class="msg-meta">
                 <span>${escapeHtml(formatTime(msg.timestamp))}</span>
                 ${checksHtml}
@@ -680,14 +756,24 @@
     els.messagesContainer.innerHTML = html;
 
     if (q) {
-      els.inChatSearchCount.textContent = `${matchCount} coincidencia${matchCount === 1 ? "" : "s"}`;
+      if (inChatSearchMatches.length > 0) {
+        els.inChatSearchCount.textContent = `${inChatSearchIdx + 1}/${inChatSearchMatches.length}`;
+      } else {
+        els.inChatSearchCount.textContent = "0 coincidencias";
+      }
+      els.searchPrevBtn.disabled = inChatSearchMatches.length === 0;
+      els.searchNextBtn.disabled = inChatSearchMatches.length === 0;
     } else {
       els.inChatSearchCount.textContent = "";
+      els.searchPrevBtn.disabled = true;
+      els.searchNextBtn.disabled = true;
     }
 
     if (scrollToBottom) {
       els.messagesViewport.scrollTop = els.messagesViewport.scrollHeight;
     }
+
+    updateScrollBottomButton();
 
     if (!els.infoDrawer.classList.contains("hidden")) {
       renderInfoDrawer();
@@ -747,27 +833,59 @@
         }
       </div>
 
-      <div class="drawer-section">
+      <div class="drawer-section drawer-actions">
         <button class="btn secondary full-width" id="clearChatMsgsBtn" type="button">Vaciar mensajes de este chat</button>
+        <button class="btn danger-text full-width" id="deleteChatBtn" type="button">Eliminar conversación</button>
       </div>
     `;
 
     const clearBtn = document.getElementById("clearChatMsgsBtn");
     if (clearBtn) {
       clearBtn.addEventListener("click", () => {
-        if (!confirm(`¿Vaciar todos los mensajes de "${chat.name}"?`)) return;
-        chat.messages = [];
-        saveState();
-        renderChatList();
-        renderActiveChat();
+        openConfirmModal({
+          title: "Vaciar chat",
+          message: `¿Seguro que quieres vaciar todos los mensajes de "${chat.name}"?`,
+          confirmLabel: "Vaciar",
+          onConfirm: () => {
+            chat.messages = [];
+            saveState();
+            renderChatList();
+            renderActiveChat();
+            showToast("Mensajes eliminados");
+          },
+        });
+      });
+    }
+
+    const deleteChatBtn = document.getElementById("deleteChatBtn");
+    if (deleteChatBtn) {
+      deleteChatBtn.addEventListener("click", () => {
+        openConfirmModal({
+          title: "Eliminar conversación",
+          message: `¿Eliminar la conversación "${chat.name}" de tu lista?`,
+          confirmLabel: "Eliminar",
+          onConfirm: () => {
+            typingChats.delete(chat.id);
+            state.chats = state.chats.filter((c) => c.id !== chat.id);
+            state.activeChatId = state.chats[0]?.id || null;
+            if (state.chats.length === 0) {
+              els.infoDrawer.classList.add("hidden");
+            }
+            saveState();
+            renderChatList();
+            renderActiveChat(true);
+            showToast("Conversación eliminada");
+          },
+        });
       });
     }
   }
 
   // Envío de mensajes y respuestas inteligentes
   function updateSendButtonState() {
+    const hasChat = Boolean(getActiveChat());
     const hasText = els.messageInput.value.trim().length > 0;
-    els.sendBtn.disabled = !hasText && !pendingAttachment;
+    els.sendBtn.disabled = !hasChat || (!hasText && !pendingAttachment);
   }
 
   function selectChat(chatId) {
@@ -777,6 +895,7 @@
       chat.unread = 0;
     }
     replyingToId = null;
+    inChatSearchIdx = -1;
     renderReplyBanner();
     els.appShell.classList.add("mobile-chat-open");
     saveState();
@@ -824,20 +943,29 @@
     if (state.settings.autoReply) {
       scheduleSimulatedReply(chat.id, newMsg);
     } else {
+      const targetChatId = chat.id;
+      const targetMsgId = newMsg.id;
       setTimeout(() => {
-        newMsg.status = "read";
+        const currentChat = state.chats.find((c) => c.id === targetChatId);
+        const currentMsg = currentChat?.messages.find((m) => m.id === targetMsgId);
+        if (!currentMsg) return;
+        currentMsg.status = "read";
         saveState();
-        if (state.activeChatId === chat.id) renderActiveChat(false);
+        if (state.activeChatId === targetChatId) renderActiveChat(false);
       }, 450);
     }
   }
 
   function scheduleSimulatedReply(chatId, userMsg) {
-    const chat = state.chats.find((c) => c.id === chatId);
-    if (!chat) return;
+    const userMsgId = userMsg.id;
+    const userMsgSnapshot = { text: userMsg.text, image: userMsg.image };
 
     setTimeout(() => {
-      userMsg.status = "read";
+      const currentChat = state.chats.find((c) => c.id === chatId);
+      const currentMsg = currentChat?.messages.find((m) => m.id === userMsgId);
+      if (!currentChat || !currentMsg) return;
+
+      currentMsg.status = "read";
       typingChats.add(chatId);
       saveState(false);
       renderChatList();
@@ -846,7 +974,12 @@
       const delay = 850 + Math.floor(Math.random() * 850);
       setTimeout(() => {
         typingChats.delete(chatId);
-        const replyData = generateContextualReply(chat, userMsg);
+        const targetChat = state.chats.find((c) => c.id === chatId);
+        if (!targetChat) {
+          renderChatList();
+          return;
+        }
+        const replyData = generateContextualReply(targetChat, userMsgSnapshot);
         const incomingMsg = {
           id: "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
           sender: replyData.sender,
@@ -857,11 +990,11 @@
           reactions: {},
         };
 
-        chat.messages.push(incomingMsg);
+        targetChat.messages.push(incomingMsg);
         if (state.activeChatId !== chatId) {
-          chat.unread = (chat.unread || 0) + 1;
+          targetChat.unread = (targetChat.unread || 0) + 1;
         }
-        chat.online = true;
+        targetChat.online = true;
 
         playPopSound();
         saveState();
@@ -990,7 +1123,11 @@
   }
 
   function handleImageFile(file) {
-    if (!file || !file.type.startsWith("image/")) return;
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showToast("Solo se admiten archivos de imagen");
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -1098,6 +1235,11 @@
       state.settings.autoReply = !state.settings.autoReply;
       renderProfileHeader();
       saveState();
+      showToast(
+        state.settings.autoReply
+          ? "Respuestas automáticas activadas"
+          : "Respuestas automáticas desactivadas"
+      );
     });
 
     // Búsqueda en chat
@@ -1107,6 +1249,7 @@
         els.inChatSearchInput.focus();
       } else {
         inChatQuery = "";
+        inChatSearchIdx = -1;
         els.inChatSearchInput.value = "";
         renderActiveChat(false);
       }
@@ -1115,13 +1258,37 @@
     els.closeInChatSearchBtn.addEventListener("click", () => {
       els.inChatSearchBar.classList.add("hidden");
       inChatQuery = "";
+      inChatSearchIdx = -1;
       els.inChatSearchInput.value = "";
       renderActiveChat(false);
     });
 
     els.inChatSearchInput.addEventListener("input", (e) => {
       inChatQuery = e.target.value;
+      inChatSearchIdx = -1;
       renderActiveChat(false);
+      if (inChatSearchMatches.length > 0) {
+        jumpToMessage(inChatSearchMatches[inChatSearchIdx]);
+      }
+    });
+
+    els.inChatSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        navigateInChatSearch(e.shiftKey ? -1 : 1);
+      }
+    });
+
+    els.searchPrevBtn.addEventListener("click", () => navigateInChatSearch(-1));
+    els.searchNextBtn.addEventListener("click", () => navigateInChatSearch(1));
+
+    // Scroll al último mensaje
+    els.messagesViewport.addEventListener("scroll", updateScrollBottomButton);
+    els.scrollToBottomBtn.addEventListener("click", () => {
+      els.messagesViewport.scrollTo({
+        top: els.messagesViewport.scrollHeight,
+        behavior: "smooth",
+      });
     });
 
     // Info drawer
@@ -1231,12 +1398,7 @@
       // Saltar al mensaje citado
       const jump = e.target.closest("[data-jump-msg]");
       if (jump) {
-        const targetEl = els.messagesContainer.querySelector(
-          `[data-msg-id="${CSS.escape(jump.dataset.jumpMsg)}"]`
-        );
-        if (targetEl) {
-          targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        jumpToMessage(jump.dataset.jumpMsg);
         return;
       }
 
@@ -1249,7 +1411,19 @@
 
       // Botones de acción al pasar el cursor
       const actionBtn = e.target.closest("[data-action]");
-      if (!actionBtn) return;
+      if (!actionBtn) {
+        // En pantallas táctiles o al tocar la burbuja, mostrar/ocultar acciones del mensaje
+        const bubble = e.target.closest(".msg-bubble");
+        if (bubble && !e.target.closest("a")) {
+          const row = bubble.closest(".msg-row");
+          const wasOpen = row?.classList.contains("actions-open");
+          els.messagesContainer
+            .querySelectorAll(".msg-row.actions-open")
+            .forEach((el) => el.classList.remove("actions-open"));
+          if (row && !wasOpen) row.classList.add("actions-open");
+        }
+        return;
+      }
 
       const row = actionBtn.closest("[data-msg-id]");
       const msgId = row?.dataset.msgId;
@@ -1264,13 +1438,19 @@
         els.messageInput.focus();
       } else if (action === "copy") {
         if (msg.text && navigator.clipboard) {
-          navigator.clipboard.writeText(msg.text).catch(() => {});
+          navigator.clipboard
+            .writeText(msg.text)
+            .then(() => showToast("Mensaje copiado"))
+            .catch(() => showToast("No se pudo copiar"));
+        } else if (!msg.text) {
+          showToast("Este mensaje no contiene texto");
         }
       } else if (action === "delete") {
         chat.messages = chat.messages.filter((m) => m.id !== msg.id);
         saveState();
         renderChatList();
         renderActiveChat(false);
+        showToast("Mensaje eliminado");
       } else if (action === "react") {
         e.stopPropagation();
         reactionTargetMsgId = msg.id;
@@ -1298,19 +1478,47 @@
 
     // Cerrar popovers al hacer clic fuera
     document.addEventListener("click", (e) => {
-      if (!els.emojiPopover.contains(e.target) && e.target !== els.emojiToggleBtn) {
+      if (!els.emojiPopover.contains(e.target) && !els.emojiToggleBtn.contains(e.target)) {
         els.emojiPopover.classList.add("hidden");
       }
       if (!els.reactionPicker.contains(e.target)) {
         els.reactionPicker.classList.add("hidden");
+      }
+      if (!els.messagesContainer.contains(e.target)) {
+        els.messagesContainer
+          .querySelectorAll(".msg-row.actions-open")
+          .forEach((el) => el.classList.remove("actions-open"));
       }
     });
 
     // Modales
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.getElementById(btn.dataset.closeModal).classList.add("hidden");
+        const modal = document.getElementById(btn.dataset.closeModal);
+        modal?.classList.add("hidden");
+        if (btn.dataset.closeModal === "confirmModal") pendingConfirmAction = null;
       });
+    });
+
+    [els.newChatModal, els.profileModal, els.confirmModal].forEach((modal) => {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) {
+          modal.classList.add("hidden");
+          if (modal === els.confirmModal) pendingConfirmAction = null;
+        }
+      });
+    });
+
+    els.confirmCancelBtn.addEventListener("click", () => {
+      pendingConfirmAction = null;
+      els.confirmModal.classList.add("hidden");
+    });
+
+    els.confirmAcceptBtn.addEventListener("click", () => {
+      const action = pendingConfirmAction;
+      pendingConfirmAction = null;
+      els.confirmModal.classList.add("hidden");
+      if (typeof action === "function") action();
     });
 
     els.newChatBtn.addEventListener("click", () => {
@@ -1379,17 +1587,26 @@
       saveState();
       renderChatList();
       renderActiveChat(false);
+      showToast("Perfil actualizado");
     });
 
     els.resetDemoBtn.addEventListener("click", () => {
-      if (!confirm("¿Restablecer todas las conversaciones de demostración?")) return;
-      state = createInitialState();
-      els.profileModal.classList.add("hidden");
-      applyTheme();
-      renderProfileHeader();
-      saveState();
-      renderChatList();
-      renderActiveChat(true);
+      openConfirmModal({
+        title: "Restablecer demo",
+        message: "¿Restablecer todas las conversaciones de demostración a su estado inicial?",
+        confirmLabel: "Restablecer",
+        onConfirm: () => {
+          typingChats.clear();
+          state = createInitialState();
+          els.profileModal.classList.add("hidden");
+          applyTheme();
+          renderProfileHeader();
+          saveState();
+          renderChatList();
+          renderActiveChat(true);
+          showToast("Demo restablecida");
+        },
+      });
     });
 
     // Lightbox
@@ -1410,6 +1627,11 @@
       els.newChatModal.classList.add("hidden");
       els.profileModal.classList.add("hidden");
       els.lightboxModal.classList.add("hidden");
+      els.confirmModal.classList.add("hidden");
+      pendingConfirmAction = null;
+      els.messagesContainer
+        .querySelectorAll(".msg-row.actions-open")
+        .forEach((el) => el.classList.remove("actions-open"));
     });
 
     // Sincronización multi-pestaña
