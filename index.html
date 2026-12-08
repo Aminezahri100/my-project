@@ -8,8 +8,76 @@
 </head>
 <body>
   <div class="app-shell" id="appShell">
-    <!-- Barra lateral de conversaciones -->
-    <aside class="sidebar" id="sidebar" aria-label="Lista de chats">
+    <!-- Vista: Home -->
+    <section class="page-view hidden" id="homeView" aria-label="Inicio">
+      <div class="page-inner">
+        <header class="home-hero">
+          <div class="home-hero-user">
+            <span class="avatar avatar-lg" id="homeAvatar">TU</span>
+            <div class="home-hero-text">
+              <span class="home-eyebrow">Bienvenido a PulsoChat</span>
+              <h1 id="homeGreeting">Hola, Tú</h1>
+              <p id="homeBioText">En línea · Listo para conversar</p>
+            </div>
+          </div>
+          <div class="home-hero-actions">
+            <button type="button" class="btn secondary" id="homeGoSettingsBtn">Editar perfil</button>
+            <button type="button" class="btn primary" id="homeNewChatBtn">+ Nuevo chat</button>
+          </div>
+        </header>
+
+        <div class="home-stats">
+          <div class="stat-card">
+            <span class="stat-label">Conversaciones</span>
+            <strong class="stat-value" id="statChatsCount">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Mensajes sin leer</span>
+            <strong class="stat-value" id="statUnreadCount">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Imágenes compartidas</span>
+            <strong class="stat-value" id="statMediaCount">0</strong>
+          </div>
+        </div>
+
+        <div class="home-section">
+          <div class="home-section-head">
+            <h2>Accesos rápidos</h2>
+          </div>
+          <div class="quick-actions-grid">
+            <button type="button" class="quick-card" id="qaLastChatBtn">
+              <span class="quick-icon">💬</span>
+              <span class="quick-title">Continuar último chat</span>
+              <span class="quick-sub" id="qaLastChatName">Abrir conversación activa</span>
+            </button>
+            <button type="button" class="quick-card" id="qaWallpaperBtn">
+              <span class="quick-icon">🎨</span>
+              <span class="quick-title">Fondo del chat</span>
+              <span class="quick-sub">Personaliza el tapiz de tus chats</span>
+            </button>
+            <button type="button" class="quick-card" id="qaPhoneBtn">
+              <span class="quick-icon">📱</span>
+              <span class="quick-title">Número de teléfono</span>
+              <span class="quick-sub" id="qaPhoneStatus">Configura o verifica tu número</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="home-section">
+          <div class="home-section-head">
+            <h2>Conversaciones recientes</h2>
+            <button type="button" class="link-btn" id="homeViewAllChatsBtn">Ver todos</button>
+          </div>
+          <div class="recent-chats-list" id="homeRecentChats"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vista: Chat -->
+    <div class="chat-workspace" id="chatWorkspace">
+      <!-- Barra lateral de conversaciones -->
+      <aside class="sidebar" id="sidebar" aria-label="Lista de chats">
       <header class="sidebar-header">
         <button class="user-profile-btn" id="openProfileBtn" type="button" title="Editar perfil y ajustes">
           <span class="avatar avatar-md" id="myAvatar">TU</span>
@@ -147,13 +215,150 @@
     </main>
 
     <!-- Panel derecho de detalles del chat -->
-    <aside class="info-drawer hidden" id="infoDrawer" aria-label="Detalles de la conversación">
-      <header class="drawer-header">
-        <h2>Información</h2>
-        <button class="icon-btn sm" id="closeInfoDrawerBtn" type="button" aria-label="Cerrar panel">✕</button>
-      </header>
-      <div class="drawer-body" id="infoDrawerBody"></div>
-    </aside>
+      <aside class="info-drawer hidden" id="infoDrawer" aria-label="Detalles de la conversación">
+        <header class="drawer-header">
+          <h2>Información</h2>
+          <button class="icon-btn sm" id="closeInfoDrawerBtn" type="button" aria-label="Cerrar panel">✕</button>
+        </header>
+        <div class="drawer-body" id="infoDrawerBody"></div>
+      </aside>
+    </div>
+
+    <!-- Vista: Ajustes -->
+    <section class="page-view hidden" id="settingsView" aria-label="Ajustes">
+      <div class="page-inner">
+        <header class="settings-header">
+          <div>
+            <h1>Ajustes</h1>
+            <p>Edita tu perfil, cambia el fondo de pantalla de tus chats y configura la app.</p>
+          </div>
+        </header>
+
+        <div class="settings-grid">
+          <!-- Tarjeta: Editar perfil -->
+          <form class="settings-card" id="settingsProfileForm">
+            <div class="settings-card-head">
+              <h2>Tu perfil</h2>
+              <span class="settings-badge">Cuenta</span>
+            </div>
+
+            <div class="profile-avatar-editor">
+              <span class="avatar avatar-lg" id="settingsAvatarPreview">TU</span>
+              <div class="profile-avatar-controls">
+                <div class="profile-avatar-btns">
+                  <input type="file" id="settingsAvatarInput" accept="image/*" hidden />
+                  <button type="button" class="btn secondary sm" id="uploadAvatarBtn">Subir foto</button>
+                  <button type="button" class="btn danger-text sm hidden" id="removeAvatarBtn">Quitar</button>
+                </div>
+                <div class="color-swatches" id="settingsColorSwatches" role="radiogroup" aria-label="Color de avatar"></div>
+              </div>
+            </div>
+
+            <label class="field">
+              <span>Nombre visible</span>
+              <input type="text" id="settingsNameInput" required maxlength="30" placeholder="Tu nombre" />
+            </label>
+
+            <label class="field">
+              <span>Estado o biografía</span>
+              <input type="text" id="settingsBioInput" maxlength="60" placeholder="Ej. Disponible, Trabajando..." />
+            </label>
+
+            <div class="field">
+              <span>Teléfono vinculado</span>
+              <div class="phone-status-card">
+                <div class="phone-status-info">
+                  <strong id="settingsPhoneValue">Sin número registrado</strong>
+                  <span class="phone-badge" id="settingsPhoneBadge">Invitado</span>
+                </div>
+                <button type="button" class="btn secondary sm" id="settingsOpenPhoneBtn">Registrar</button>
+              </div>
+            </div>
+
+            <button type="submit" class="btn primary full-width">Guardar perfil</button>
+          </form>
+
+          <!-- Tarjeta: Fondo de pantalla del chat -->
+          <div class="settings-card" id="wallpaperSettingsCard">
+            <div class="settings-card-head">
+              <h2>Fondo de pantalla del chat</h2>
+              <span class="settings-badge">Apariencia</span>
+            </div>
+
+            <div class="wallpaper-live-preview" id="wallpaperPreviewBox">
+              <div class="wp-preview-bubble in">¡Mira qué bien se ve este fondo! ✨</div>
+              <div class="wp-preview-bubble out">Totalmente, combina genial con los mensajes 💬</div>
+            </div>
+
+            <div class="wallpaper-grid" id="wallpaperPresetsGrid" role="radiogroup" aria-label="Fondos predefinidos"></div>
+
+            <div class="wallpaper-custom-row">
+              <input type="file" id="wallpaperFileInput" accept="image/*" hidden />
+              <button type="button" class="btn secondary full-width" id="uploadWallpaperBtn">Subir imagen propia</button>
+              <button type="button" class="btn danger-text hidden" id="clearWallpaperImageBtn">Quitar foto</button>
+            </div>
+          </div>
+
+          <!-- Tarjeta: Preferencias -->
+          <div class="settings-card settings-card-wide">
+            <div class="settings-card-head">
+              <h2>Preferencias y aplicación</h2>
+            </div>
+
+            <div class="pref-list">
+              <label class="pref-row">
+                <div>
+                  <strong>Modo oscuro</strong>
+                  <span>Cambia entre la apariencia clara y oscura en toda la app.</span>
+                </div>
+                <input type="checkbox" class="toggle-switch" id="settingsThemeToggle" />
+              </label>
+
+              <label class="pref-row">
+                <div>
+                  <strong>Sonido al recibir mensajes</strong>
+                  <span>Reproduce una notificación sutil cuando llega un mensaje.</span>
+                </div>
+                <input type="checkbox" class="toggle-switch" id="settingsSoundToggle" />
+              </label>
+
+              <label class="pref-row">
+                <div>
+                  <strong>Respuestas automáticas simuladas</strong>
+                  <span>Genera respuestas contextuales en los chats de demostración.</span>
+                </div>
+                <input type="checkbox" class="toggle-switch" id="settingsAutoReplyToggle" />
+              </label>
+            </div>
+
+            <div class="settings-footer-actions">
+              <button type="button" class="btn danger-text" id="settingsResetDemoBtn">Restablecer datos de demostración</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Barra de navegación Liquid Glass -->
+    <nav class="liquid-nav-dock" id="liquidNav" aria-label="Navegación principal">
+      <div class="liquid-nav-track">
+        <button type="button" class="liquid-nav-item" data-nav-view="home" aria-current="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="liquid-nav-item active" data-nav-view="chat" aria-current="page">
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="nav-badge hidden" id="navUnreadBadge">0</span>
+          </span>
+          <span>Chat</span>
+        </button>
+        <button type="button" class="liquid-nav-item" data-nav-view="settings" aria-current="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Ajustes</span>
+        </button>
+      </div>
+    </nav>
   </div>
 
   <!-- Modal: Nuevo chat o grupo -->
