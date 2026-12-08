@@ -15,7 +15,7 @@
           <span class="avatar avatar-md" id="myAvatar">TU</span>
           <span class="user-meta">
             <span class="user-name" id="myDisplayName">Tú</span>
-            <span class="user-status"><span class="status-dot online"></span>En línea</span>
+            <span class="user-status"><span class="status-dot online"></span><span id="myStatusText">En línea</span></span>
           </span>
         </button>
 
@@ -199,6 +199,16 @@
           <span>Tu nombre visible</span>
           <input type="text" id="profileNameInput" required maxlength="30" />
         </label>
+        <div class="field">
+          <span>Teléfono vinculado</span>
+          <div class="phone-status-card">
+            <div class="phone-status-info">
+              <strong id="profilePhoneValue">Sin número registrado</strong>
+              <span class="phone-badge" id="profilePhoneBadge">Invitado</span>
+            </div>
+            <button type="button" class="btn secondary sm" id="openPhoneRegBtn">Registrar</button>
+          </div>
+        </div>
         <label class="field checkbox-field">
           <input type="checkbox" id="soundEnabledInput" />
           <span>Reproducir sonido sutil al recibir mensajes</span>
@@ -243,6 +253,111 @@
           <button type="button" class="btn danger" id="confirmAcceptBtn">Confirmar</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Overlay / UI de registro de número de teléfono -->
+  <div class="auth-overlay hidden" id="phoneAuthOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <div class="auth-top">
+        <div class="auth-brand">
+          <span class="auth-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          </span>
+          <div>
+            <span class="auth-brand-name">PulsoChat</span>
+            <span class="auth-brand-tag">Registro seguro</span>
+          </div>
+        </div>
+        <div class="auth-steps" aria-label="Progreso de registro">
+          <span class="auth-step-pill active" id="authStepPill1">1. Teléfono</span>
+          <span class="auth-step-pill" id="authStepPill2">2. Código</span>
+        </div>
+      </div>
+
+      <!-- Paso 1: Ingreso de país y número -->
+      <form class="auth-body" id="authStepPhoneForm" novalidate>
+        <div class="auth-heading">
+          <h2 id="authTitle">Registra tu número de teléfono</h2>
+          <p>Usa tu número móvil para identificarte en tus chats y verificar tu cuenta.</p>
+        </div>
+
+        <label class="field">
+          <span>País o región</span>
+          <select id="authCountrySelect" aria-label="País o región"></select>
+        </label>
+
+        <div class="field">
+          <label for="authPhoneInput">Número de teléfono</label>
+          <div class="phone-input-group" id="phoneInputGroup">
+            <span class="dial-code-chip" id="authDialCode">+34</span>
+            <input
+              type="tel"
+              id="authPhoneInput"
+              inputmode="numeric"
+              autocomplete="tel-national"
+              placeholder="612 345 678"
+              maxlength="20"
+            />
+          </div>
+          <span class="field-error hidden" id="authPhoneError" role="alert"></span>
+          <span class="field-hint" id="authPhoneHint">Ingresa entre 7 y 15 dígitos sin el prefijo internacional.</span>
+        </div>
+
+        <button type="submit" class="btn primary full-width auth-submit-btn">Enviar código de verificación</button>
+
+        <div class="auth-alt-actions">
+          <button type="button" class="link-btn" id="skipPhoneAuthBtn">Omitir por ahora y entrar al chat</button>
+        </div>
+      </form>
+
+      <!-- Paso 2: Código OTP de 6 dígitos + nombre -->
+      <form class="auth-body hidden" id="authStepVerifyForm" novalidate>
+        <div class="auth-heading">
+          <h2>Verifica tu número</h2>
+          <p>
+            Ingresa el código de 6 dígitos enviado a
+            <strong id="authTargetPhone">+34 612 345 678</strong>
+            <button type="button" class="link-btn inline" id="authEditPhoneBtn">Cambiar</button>
+          </p>
+        </div>
+
+        <div class="demo-sms-banner">
+          <div class="demo-sms-text">
+            <span class="demo-sms-label">SMS simulado</span>
+            <span>Código: <strong id="authDemoCodeValue">000000</strong></span>
+          </div>
+          <button type="button" class="btn secondary sm" id="authAutofillCodeBtn">Autocompletar</button>
+        </div>
+
+        <div class="field">
+          <span>Código de verificación</span>
+          <div class="otp-inputs" id="otpInputsGroup" role="group" aria-label="Código de 6 dígitos">
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" aria-label="Dígito 1" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" aria-label="Dígito 2" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" aria-label="Dígito 3" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" aria-label="Dígito 4" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" aria-label="Dígito 5" />
+            <input type="text" inputmode="numeric" maxlength="1" class="otp-digit" aria-label="Dígito 6" />
+          </div>
+          <span class="field-error hidden" id="authCodeError" role="alert"></span>
+        </div>
+
+        <div class="auth-resend-row">
+          <span class="resend-countdown" id="authResendTimer">Reenviar código en 30s</span>
+          <button type="button" class="link-btn hidden" id="authResendBtn">Reenviar código</button>
+        </div>
+
+        <label class="field">
+          <span>Tu nombre visible</span>
+          <input type="text" id="authDisplayNameInput" maxlength="30" placeholder="Ej. Andrea López" />
+        </label>
+
+        <div class="auth-verify-actions">
+          <button type="button" class="btn secondary" id="authBackBtn">Volver</button>
+          <button type="submit" class="btn primary auth-submit-btn">Verificar y entrar</button>
+        </div>
+      </form>
     </div>
   </div>
 
