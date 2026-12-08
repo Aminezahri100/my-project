@@ -23,6 +23,25 @@
     "😅", "😢", "😮", "🤝", "✅", "⚡", "☕",
   ];
 
+  const COUNTRIES = [
+    { code: "ES", name: "España", flag: "🇪🇸", dial: "+34", placeholder: "612 345 678" },
+    { code: "MX", name: "México", flag: "🇲🇽", dial: "+52", placeholder: "55 1234 5678" },
+    { code: "AR", name: "Argentina", flag: "🇦🇷", dial: "+54", placeholder: "11 2345 6789" },
+    { code: "CO", name: "Colombia", flag: "🇨🇴", dial: "+57", placeholder: "300 123 4567" },
+    { code: "CL", name: "Chile", flag: "🇨🇱", dial: "+56", placeholder: "9 1234 5678" },
+    { code: "PE", name: "Perú", flag: "🇵🇪", dial: "+51", placeholder: "987 654 321" },
+    { code: "US", name: "Estados Unidos", flag: "🇺🇸", dial: "+1", placeholder: "415 555 0199" },
+    { code: "EC", name: "Ecuador", flag: "🇪🇨", dial: "+593", placeholder: "99 123 4567" },
+    { code: "VE", name: "Venezuela", flag: "🇻🇪", dial: "+58", placeholder: "412 123 4567" },
+    { code: "UY", name: "Uruguay", flag: "🇺🇾", dial: "+598", placeholder: "99 123 456" },
+    { code: "CR", name: "Costa Rica", flag: "🇨🇷", dial: "+506", placeholder: "8312 3456" },
+    { code: "GT", name: "Guatemala", flag: "🇬🇹", dial: "+502", placeholder: "5123 4567" },
+    { code: "BO", name: "Bolivia", flag: "🇧🇴", dial: "+591", placeholder: "712 34567" },
+    { code: "PY", name: "Paraguay", flag: "🇵🇾", dial: "+595", placeholder: "981 123456" },
+    { code: "PT", name: "Portugal", flag: "🇵🇹", dial: "+351", placeholder: "912 345 678" },
+    { code: "BR", name: "Brasil", flag: "🇧🇷", dial: "+55", placeholder: "11 91234 5678" },
+  ];
+
   const now = Date.now();
   const min = 60 * 1000;
   const hour = 60 * min;
@@ -32,6 +51,9 @@
       user: {
         name: "Tú",
         color: "#2563eb",
+        phone: "",
+        phoneVerified: false,
+        authDismissed: false,
       },
       settings: {
         theme: "light",
@@ -185,6 +207,10 @@
   let sharedAudioCtx = null;
   let toastTimer = null;
   let pendingConfirmAction = null;
+  let pendingAuthPhone = "";
+  let pendingOtpCode = "";
+  let resendInterval = null;
+  let resendSecondsLeft = 0;
   const typingChats = new Set();
 
   // Canal multi-pestaña
@@ -197,6 +223,7 @@
     appShell: document.getElementById("appShell"),
     myAvatar: document.getElementById("myAvatar"),
     myDisplayName: document.getElementById("myDisplayName"),
+    myStatusText: document.getElementById("myStatusText"),
     openProfileBtn: document.getElementById("openProfileBtn"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     newChatBtn: document.getElementById("newChatBtn"),
@@ -256,9 +283,35 @@
     profileModal: document.getElementById("profileModal"),
     profileForm: document.getElementById("profileForm"),
     profileNameInput: document.getElementById("profileNameInput"),
+    profilePhoneValue: document.getElementById("profilePhoneValue"),
+    profilePhoneBadge: document.getElementById("profilePhoneBadge"),
+    openPhoneRegBtn: document.getElementById("openPhoneRegBtn"),
     soundEnabledInput: document.getElementById("soundEnabledInput"),
     autoReplyGlobalInput: document.getElementById("autoReplyGlobalInput"),
     resetDemoBtn: document.getElementById("resetDemoBtn"),
+
+    phoneAuthOverlay: document.getElementById("phoneAuthOverlay"),
+    authStepPill1: document.getElementById("authStepPill1"),
+    authStepPill2: document.getElementById("authStepPill2"),
+    authStepPhoneForm: document.getElementById("authStepPhoneForm"),
+    authCountrySelect: document.getElementById("authCountrySelect"),
+    phoneInputGroup: document.getElementById("phoneInputGroup"),
+    authDialCode: document.getElementById("authDialCode"),
+    authPhoneInput: document.getElementById("authPhoneInput"),
+    authPhoneError: document.getElementById("authPhoneError"),
+    skipPhoneAuthBtn: document.getElementById("skipPhoneAuthBtn"),
+    authStepVerifyForm: document.getElementById("authStepVerifyForm"),
+    authTargetPhone: document.getElementById("authTargetPhone"),
+    authEditPhoneBtn: document.getElementById("authEditPhoneBtn"),
+    authDemoCodeValue: document.getElementById("authDemoCodeValue"),
+    authAutofillCodeBtn: document.getElementById("authAutofillCodeBtn"),
+    otpInputsGroup: document.getElementById("otpInputsGroup"),
+    otpDigits: Array.from(document.querySelectorAll(".otp-digit")),
+    authCodeError: document.getElementById("authCodeError"),
+    authResendTimer: document.getElementById("authResendTimer"),
+    authResendBtn: document.getElementById("authResendBtn"),
+    authDisplayNameInput: document.getElementById("authDisplayNameInput"),
+    authBackBtn: document.getElementById("authBackBtn"),
 
     lightboxModal: document.getElementById("lightboxModal"),
     lightboxImg: document.getElementById("lightboxImg"),
@@ -281,6 +334,14 @@
       if (!raw) return createInitialState();
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.chats)) return createInitialState();
+      parsed.user = {
+        name: "Tú",
+        color: "#2563eb",
+        phone: "",
+        phoneVerified: false,
+        authDismissed: false,
+        ...(parsed.user || {}),
+      };
       return parsed;
     } catch {
       return createInitialState();
@@ -467,10 +528,179 @@
     els.myDisplayName.textContent = state.user.name;
     els.myAvatar.textContent = getInitials(state.user.name);
     els.myAvatar.style.background = state.user.color || "#2563eb";
+    if (els.myStatusText) {
+      els.myStatusText.textContent =
+        state.user.phoneVerified && state.user.phone
+          ? state.user.phone
+          : "En línea";
+    }
     els.toggleAutoReplyBtn.classList.toggle("active", Boolean(state.settings.autoReply));
     els.toggleAutoReplyBtn.title = state.settings.autoReply
       ? "Respuestas automáticas activadas"
       : "Respuestas automáticas desactivadas";
+  }
+
+  // Registro de número de teléfono (IU 2 pasos)
+  function populateCountries() {
+    els.authCountrySelect.innerHTML = COUNTRIES.map(
+      (c) =>
+        `<option value="${c.code}">${c.flag} ${escapeHtml(c.name)} (${c.dial})</option>`
+    ).join("");
+    updateSelectedCountryUI();
+  }
+
+  function getSelectedCountry() {
+    return COUNTRIES.find((c) => c.code === els.authCountrySelect.value) || COUNTRIES[0];
+  }
+
+  function updateSelectedCountryUI() {
+    const country = getSelectedCountry();
+    els.authDialCode.textContent = country.dial;
+    els.authPhoneInput.placeholder = country.placeholder;
+  }
+
+  function formatPhoneDigits(digits) {
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+    if (digits.length <= 9) {
+      return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+    }
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 10)} ${digits.slice(10)}`.trim();
+  }
+
+  function generateOtpCode() {
+    return String(100000 + Math.floor(Math.random() * 900000));
+  }
+
+  function clearPhoneError() {
+    els.authPhoneError.textContent = "";
+    els.authPhoneError.classList.add("hidden");
+    els.phoneInputGroup.classList.remove("invalid");
+  }
+
+  function showPhoneError(msg) {
+    els.authPhoneError.textContent = msg;
+    els.authPhoneError.classList.remove("hidden");
+    els.phoneInputGroup.classList.add("invalid");
+  }
+
+  function clearCodeError() {
+    els.authCodeError.textContent = "";
+    els.authCodeError.classList.add("hidden");
+    els.otpInputsGroup.classList.remove("shake");
+  }
+
+  function showCodeError(msg) {
+    els.authCodeError.textContent = msg;
+    els.authCodeError.classList.remove("hidden");
+    els.otpInputsGroup.classList.remove("shake");
+    void els.otpInputsGroup.offsetWidth;
+    els.otpInputsGroup.classList.add("shake");
+  }
+
+  function clearOtpInputs() {
+    els.otpDigits.forEach((input) => {
+      input.value = "";
+    });
+  }
+
+  function getOtpValue() {
+    return els.otpDigits.map((input) => input.value.trim()).join("");
+  }
+
+  function fillOtpInputs(code) {
+    const clean = String(code).replace(/\D/g, "").slice(0, 6);
+    els.otpDigits.forEach((input, idx) => {
+      input.value = clean[idx] || "";
+    });
+    clearCodeError();
+  }
+
+  function stopResendCountdown() {
+    if (resendInterval) {
+      clearInterval(resendInterval);
+      resendInterval = null;
+    }
+  }
+
+  function startResendCountdown() {
+    stopResendCountdown();
+    resendSecondsLeft = 30;
+    els.authResendBtn.classList.add("hidden");
+    els.authResendTimer.classList.remove("hidden");
+    els.authResendTimer.textContent = `Reenviar código en ${resendSecondsLeft}s`;
+
+    resendInterval = setInterval(() => {
+      resendSecondsLeft -= 1;
+      if (resendSecondsLeft <= 0) {
+        stopResendCountdown();
+        els.authResendTimer.classList.add("hidden");
+        els.authResendBtn.classList.remove("hidden");
+      } else {
+        els.authResendTimer.textContent = `Reenviar código en ${resendSecondsLeft}s`;
+      }
+    }, 1000);
+  }
+
+  function showAuthStep(step) {
+    if (step === 1) {
+      els.authStepPill1.classList.add("active");
+      els.authStepPill1.classList.remove("done");
+      els.authStepPill2.classList.remove("active", "done");
+      els.authStepPhoneForm.classList.remove("hidden");
+      els.authStepVerifyForm.classList.add("hidden");
+      clearPhoneError();
+      els.authPhoneInput.focus();
+    } else {
+      els.authStepPill1.classList.remove("active");
+      els.authStepPill1.classList.add("done");
+      els.authStepPill2.classList.add("active");
+      els.authStepPhoneForm.classList.add("hidden");
+      els.authStepVerifyForm.classList.remove("hidden");
+      clearCodeError();
+      els.otpDigits[0]?.focus();
+    }
+  }
+
+  function openPhoneAuth() {
+    clearPhoneError();
+    clearCodeError();
+    clearOtpInputs();
+    if (state.user.phone && state.user.phone.includes(" ")) {
+      const spaceIdx = state.user.phone.indexOf(" ");
+      const dial = state.user.phone.slice(0, spaceIdx);
+      const rest = state.user.phone.slice(spaceIdx + 1).replace(/\D/g, "");
+      const country = COUNTRIES.find((c) => c.dial === dial);
+      if (country) {
+        els.authCountrySelect.value = country.code;
+        updateSelectedCountryUI();
+      }
+      els.authPhoneInput.value = formatPhoneDigits(rest);
+    } else {
+      els.authPhoneInput.value = "";
+    }
+    els.authDisplayNameInput.value = state.user.name && state.user.name !== "Tú" ? state.user.name : "";
+    els.phoneAuthOverlay.classList.remove("hidden");
+    showAuthStep(1);
+  }
+
+  function closePhoneAuth() {
+    stopResendCountdown();
+    els.phoneAuthOverlay.classList.add("hidden");
+  }
+
+  function updateProfilePhoneUI() {
+    if (state.user.phoneVerified && state.user.phone) {
+      els.profilePhoneValue.textContent = state.user.phone;
+      els.profilePhoneBadge.textContent = "Verificado";
+      els.profilePhoneBadge.classList.add("verified");
+      els.openPhoneRegBtn.textContent = "Cambiar";
+    } else {
+      els.profilePhoneValue.textContent = "Sin número registrado";
+      els.profilePhoneBadge.textContent = "Invitado";
+      els.profilePhoneBadge.classList.remove("verified");
+      els.openPhoneRegBtn.textContent = "Registrar";
+    }
   }
 
   // Renderizado de barra lateral
