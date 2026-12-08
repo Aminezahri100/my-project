@@ -1802,8 +1802,148 @@
       els.profileNameInput.value = state.user.name;
       els.soundEnabledInput.checked = Boolean(state.settings.sound);
       els.autoReplyGlobalInput.checked = Boolean(state.settings.autoReply);
+      updateProfilePhoneUI();
       els.profileModal.classList.remove("hidden");
       els.profileNameInput.focus();
+    });
+
+    els.openPhoneRegBtn.addEventListener("click", () => {
+      els.profileModal.classList.add("hidden");
+      openPhoneAuth();
+    });
+
+    // Registro de número de teléfono
+    els.authCountrySelect.addEventListener("change", () => {
+      updateSelectedCountryUI();
+      clearPhoneError();
+      els.authPhoneInput.focus();
+    });
+
+    els.authPhoneInput.addEventListener("input", () => {
+      const digits = els.authPhoneInput.value.replace(/\D/g, "").slice(0, 15);
+      els.authPhoneInput.value = formatPhoneDigits(digits);
+      clearPhoneError();
+    });
+
+    els.authStepPhoneForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const digits = els.authPhoneInput.value.replace(/\D/g, "");
+      if (digits.length < 7 || digits.length > 15) {
+        showPhoneError("Ingresa un número válido de entre 7 y 15 dígitos.");
+        els.authPhoneInput.focus();
+        return;
+      }
+
+      const country = getSelectedCountry();
+      pendingAuthPhone = `${country.dial} ${formatPhoneDigits(digits)}`;
+      pendingOtpCode = generateOtpCode();
+      els.authTargetPhone.textContent = pendingAuthPhone;
+      els.authDemoCodeValue.textContent = pendingOtpCode;
+      clearOtpInputs();
+      showAuthStep(2);
+      startResendCountdown();
+    });
+
+    els.skipPhoneAuthBtn.addEventListener("click", () => {
+      state.user.authDismissed = true;
+      saveState();
+      closePhoneAuth();
+      showToast("Modo invitado activado");
+    });
+
+    els.authEditPhoneBtn.addEventListener("click", () => {
+      stopResendCountdown();
+      showAuthStep(1);
+    });
+
+    els.authBackBtn.addEventListener("click", () => {
+      stopResendCountdown();
+      showAuthStep(1);
+    });
+
+    els.authAutofillCodeBtn.addEventListener("click", () => {
+      fillOtpInputs(pendingOtpCode);
+      if (!els.authDisplayNameInput.value.trim()) {
+        els.authDisplayNameInput.focus();
+      }
+    });
+
+    els.authResendBtn.addEventListener("click", () => {
+      pendingOtpCode = generateOtpCode();
+      els.authDemoCodeValue.textContent = pendingOtpCode;
+      clearOtpInputs();
+      clearCodeError();
+      startResendCountdown();
+      els.otpDigits[0]?.focus();
+      showToast("Nuevo código enviado");
+    });
+
+    els.otpDigits.forEach((input, idx) => {
+      input.addEventListener("input", () => {
+        const clean = input.value.replace(/\D/g, "");
+        if (clean.length > 1) {
+          fillOtpInputs(clean);
+          const nextIdx = Math.min(els.otpDigits.length - 1, clean.length);
+          els.otpDigits[nextIdx]?.focus();
+          return;
+        }
+        input.value = clean;
+        clearCodeError();
+        if (clean && idx < els.otpDigits.length - 1) {
+          els.otpDigits[idx + 1].focus();
+        }
+      });
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace" && !input.value && idx > 0) {
+          els.otpDigits[idx - 1].focus();
+        } else if (e.key === "ArrowLeft" && idx > 0) {
+          e.preventDefault();
+          els.otpDigits[idx - 1].focus();
+        } else if (e.key === "ArrowRight" && idx < els.otpDigits.length - 1) {
+          e.preventDefault();
+          els.otpDigits[idx + 1].focus();
+        }
+      });
+
+      input.addEventListener("paste", (e) => {
+        const text = e.clipboardData?.getData("text") || "";
+        const digits = text.replace(/\D/g, "");
+        if (!digits) return;
+        e.preventDefault();
+        fillOtpInputs(digits);
+        const focusIdx = Math.min(els.otpDigits.length - 1, digits.length);
+        els.otpDigits[focusIdx]?.focus();
+      });
+    });
+
+    els.authStepVerifyForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const entered = getOtpValue();
+      if (entered.length < 6) {
+        showCodeError("Completa los 6 dígitos del código.");
+        const firstEmpty = els.otpDigits.find((el) => !el.value);
+        firstEmpty?.focus();
+        return;
+      }
+      if (entered !== pendingOtpCode) {
+        showCodeError("Código incorrecto. Revisa el SMS simulado e inténtalo de nuevo.");
+        return;
+      }
+
+      const typedName = els.authDisplayNameInput.value.trim();
+      if (typedName) {
+        state.user.name = typedName;
+      }
+      state.user.phone = pendingAuthPhone;
+      state.user.phoneVerified = true;
+      state.user.authDismissed = true;
+
+      saveState();
+      renderProfileHeader();
+      renderActiveChat(false);
+      closePhoneAuth();
+      showToast(`Número verificado: ${state.user.phone}`);
     });
 
     els.profileForm.addEventListener("submit", (e) => {
@@ -1834,6 +1974,7 @@
           saveState();
           renderChatList();
           renderActiveChat(true);
+          openPhoneAuth();
           showToast("Demo restablecida");
         },
       });
@@ -1858,6 +1999,9 @@
       els.profileModal.classList.add("hidden");
       els.lightboxModal.classList.add("hidden");
       els.confirmModal.classList.add("hidden");
+      if (state.user.phoneVerified || state.user.authDismissed) {
+        closePhoneAuth();
+      }
       pendingConfirmAction = null;
       els.messagesContainer
         .querySelectorAll(".msg-row.actions-open")
@@ -1887,10 +2031,14 @@
 
   // Inicialización
   applyTheme();
+  populateCountries();
   buildEmojiGrid();
   renderProfileHeader();
   bindEvents();
   renderChatList();
   renderActiveChat(true);
   updateSendButtonState();
+  if (!state.user.phoneVerified && !state.user.authDismissed) {
+    openPhoneAuth();
+  }
 })();
