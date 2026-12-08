@@ -68,7 +68,7 @@
           subtitle: "En línea",
           color: "#0891b2",
           online: true,
-          unread: 1,
+          unread: 0,
           members: ["Sofía Mendoza"],
           messages: [
             {
@@ -177,9 +177,14 @@
   let currentFilter = "all";
   let chatSearchQuery = "";
   let inChatQuery = "";
+  let inChatSearchMatches = [];
+  let inChatSearchIdx = -1;
   let replyingToId = null;
   let pendingAttachment = null; // { dataUrl, name, sizeLabel }
   let reactionTargetMsgId = null;
+  let sharedAudioCtx = null;
+  let toastTimer = null;
+  let pendingConfirmAction = null;
   const typingChats = new Set();
 
   // Canal multi-pestaña
@@ -210,11 +215,14 @@
     inChatSearchBar: document.getElementById("inChatSearchBar"),
     inChatSearchInput: document.getElementById("inChatSearchInput"),
     inChatSearchCount: document.getElementById("inChatSearchCount"),
+    searchPrevBtn: document.getElementById("searchPrevBtn"),
+    searchNextBtn: document.getElementById("searchNextBtn"),
     closeInChatSearchBtn: document.getElementById("closeInChatSearchBtn"),
 
     messagesViewport: document.getElementById("messagesViewport"),
     dropOverlay: document.getElementById("dropOverlay"),
     messagesContainer: document.getElementById("messagesContainer"),
+    scrollToBottomBtn: document.getElementById("scrollToBottomBtn"),
 
     replyBanner: document.getElementById("replyBanner"),
     replyBannerSender: document.getElementById("replyBannerSender"),
@@ -255,6 +263,13 @@
     lightboxModal: document.getElementById("lightboxModal"),
     lightboxImg: document.getElementById("lightboxImg"),
     closeLightboxBtn: document.getElementById("closeLightboxBtn"),
+
+    confirmModal: document.getElementById("confirmModal"),
+    confirmModalTitle: document.getElementById("confirmModalTitle"),
+    confirmModalMessage: document.getElementById("confirmModalMessage"),
+    confirmCancelBtn: document.getElementById("confirmCancelBtn"),
+    confirmAcceptBtn: document.getElementById("confirmAcceptBtn"),
+    toast: document.getElementById("toast"),
 
     reactionPicker: document.getElementById("reactionPicker"),
   };
