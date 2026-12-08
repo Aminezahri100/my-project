@@ -42,6 +42,16 @@
     { code: "BR", name: "Brasil", flag: "🇧🇷", dial: "+55", placeholder: "11 91234 5678" },
   ];
 
+  const WALLPAPERS = [
+    { id: "default", label: "Clásico" },
+    { id: "dots", label: "Trama" },
+    { id: "aurora", label: "Aurora" },
+    { id: "ocean", label: "Océano" },
+    { id: "sunset", label: "Atardecer" },
+    { id: "botanic", label: "Bosque" },
+    { id: "midnight", label: "Noche" },
+  ];
+
   const now = Date.now();
   const min = 60 * 1000;
   const hour = 60 * min;
@@ -51,6 +61,8 @@
       user: {
         name: "Tú",
         color: "#2563eb",
+        bio: "Disponible",
+        avatarImage: null,
         phone: "",
         phoneVerified: false,
         authDismissed: false,
@@ -59,6 +71,8 @@
         theme: "light",
         sound: true,
         autoReply: true,
+        chatWallpaper: "default",
+        chatWallpaperImage: null,
       },
       activeChatId: "chat_sofia",
       chats: [
@@ -211,6 +225,7 @@
   let pendingOtpCode = "";
   let resendInterval = null;
   let resendSecondsLeft = 0;
+  let activeView = "chat";
   const typingChats = new Set();
 
   // Canal multi-pestaña
@@ -221,6 +236,49 @@
   // Referencias DOM
   const els = {
     appShell: document.getElementById("appShell"),
+    homeView: document.getElementById("homeView"),
+    chatWorkspace: document.getElementById("chatWorkspace"),
+    settingsView: document.getElementById("settingsView"),
+    navItems: Array.from(document.querySelectorAll("[data-nav-view]")),
+    navUnreadBadge: document.getElementById("navUnreadBadge"),
+
+    homeAvatar: document.getElementById("homeAvatar"),
+    homeGreeting: document.getElementById("homeGreeting"),
+    homeBioText: document.getElementById("homeBioText"),
+    homeGoSettingsBtn: document.getElementById("homeGoSettingsBtn"),
+    homeNewChatBtn: document.getElementById("homeNewChatBtn"),
+    statChatsCount: document.getElementById("statChatsCount"),
+    statUnreadCount: document.getElementById("statUnreadCount"),
+    statMediaCount: document.getElementById("statMediaCount"),
+    qaLastChatBtn: document.getElementById("qaLastChatBtn"),
+    qaLastChatName: document.getElementById("qaLastChatName"),
+    qaWallpaperBtn: document.getElementById("qaWallpaperBtn"),
+    qaPhoneBtn: document.getElementById("qaPhoneBtn"),
+    qaPhoneStatus: document.getElementById("qaPhoneStatus"),
+    homeViewAllChatsBtn: document.getElementById("homeViewAllChatsBtn"),
+    homeRecentChats: document.getElementById("homeRecentChats"),
+
+    settingsProfileForm: document.getElementById("settingsProfileForm"),
+    settingsAvatarPreview: document.getElementById("settingsAvatarPreview"),
+    settingsAvatarInput: document.getElementById("settingsAvatarInput"),
+    uploadAvatarBtn: document.getElementById("uploadAvatarBtn"),
+    removeAvatarBtn: document.getElementById("removeAvatarBtn"),
+    settingsColorSwatches: document.getElementById("settingsColorSwatches"),
+    settingsNameInput: document.getElementById("settingsNameInput"),
+    settingsBioInput: document.getElementById("settingsBioInput"),
+    settingsPhoneValue: document.getElementById("settingsPhoneValue"),
+    settingsPhoneBadge: document.getElementById("settingsPhoneBadge"),
+    settingsOpenPhoneBtn: document.getElementById("settingsOpenPhoneBtn"),
+    wallpaperPreviewBox: document.getElementById("wallpaperPreviewBox"),
+    wallpaperPresetsGrid: document.getElementById("wallpaperPresetsGrid"),
+    wallpaperFileInput: document.getElementById("wallpaperFileInput"),
+    uploadWallpaperBtn: document.getElementById("uploadWallpaperBtn"),
+    clearWallpaperImageBtn: document.getElementById("clearWallpaperImageBtn"),
+    settingsThemeToggle: document.getElementById("settingsThemeToggle"),
+    settingsSoundToggle: document.getElementById("settingsSoundToggle"),
+    settingsAutoReplyToggle: document.getElementById("settingsAutoReplyToggle"),
+    settingsResetDemoBtn: document.getElementById("settingsResetDemoBtn"),
+
     myAvatar: document.getElementById("myAvatar"),
     myDisplayName: document.getElementById("myDisplayName"),
     myStatusText: document.getElementById("myStatusText"),
@@ -337,10 +395,20 @@
       parsed.user = {
         name: "Tú",
         color: "#2563eb",
+        bio: "Disponible",
+        avatarImage: null,
         phone: "",
         phoneVerified: false,
         authDismissed: false,
         ...(parsed.user || {}),
+      };
+      parsed.settings = {
+        theme: "light",
+        sound: true,
+        autoReply: true,
+        chatWallpaper: "default",
+        chatWallpaperImage: null,
+        ...(parsed.settings || {}),
       };
       return parsed;
     } catch {
@@ -519,25 +587,196 @@
     }
   }
 
-  // Tema y perfil
+  // Tema, fondo y perfil
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", state.settings.theme);
   }
 
+  function applyChatWallpaper() {
+    const wp = state.settings.chatWallpaper || "default";
+    const img = state.settings.chatWallpaperImage;
+    const effectiveWp = wp === "custom" && img ? "custom" : wp === "custom" ? "default" : wp;
+
+    if (effectiveWp === "custom" && img) {
+      document.documentElement.style.setProperty("--chat-wallpaper-img", `url("${img}")`);
+    } else {
+      document.documentElement.style.removeProperty("--chat-wallpaper-img");
+    }
+
+    els.messagesViewport.setAttribute("data-wallpaper", effectiveWp);
+    if (els.wallpaperPreviewBox) {
+      els.wallpaperPreviewBox.setAttribute("data-wallpaper", effectiveWp);
+    }
+    if (els.clearWallpaperImageBtn) {
+      els.clearWallpaperImageBtn.classList.toggle("hidden", !img);
+    }
+  }
+
+  function renderUserAvatarEl(el, user = state.user) {
+    if (!el) return;
+    if (user.avatarImage) {
+      el.style.background = "transparent";
+      el.innerHTML = `<img src="${escapeHtml(user.avatarImage)}" alt="${escapeHtml(user.name)}" />`;
+    } else {
+      el.textContent = getInitials(user.name);
+      el.style.background = user.color || "#2563eb";
+    }
+  }
+
   function renderProfileHeader() {
     els.myDisplayName.textContent = state.user.name;
-    els.myAvatar.textContent = getInitials(state.user.name);
-    els.myAvatar.style.background = state.user.color || "#2563eb";
+    renderUserAvatarEl(els.myAvatar);
     if (els.myStatusText) {
       els.myStatusText.textContent =
         state.user.phoneVerified && state.user.phone
           ? state.user.phone
-          : "En línea";
+          : state.user.bio || "En línea";
     }
     els.toggleAutoReplyBtn.classList.toggle("active", Boolean(state.settings.autoReply));
     els.toggleAutoReplyBtn.title = state.settings.autoReply
       ? "Respuestas automáticas activadas"
       : "Respuestas automáticas desactivadas";
+  }
+
+  function updateNavUnreadBadge() {
+    if (!els.navUnreadBadge) return;
+    const total = state.chats.reduce((sum, c) => sum + (c.unread || 0), 0);
+    els.navUnreadBadge.textContent = total > 99 ? "99+" : String(total);
+    els.navUnreadBadge.classList.toggle("hidden", total <= 0);
+  }
+
+  function switchView(viewName) {
+    const allowed = ["home", "chat", "settings"];
+    if (!allowed.includes(viewName)) return;
+
+    if (viewName === "chat" && activeView === "chat" && window.innerWidth <= 820) {
+      els.appShell.classList.remove("mobile-chat-open");
+    }
+
+    activeView = viewName;
+    els.homeView.classList.toggle("hidden", viewName !== "home");
+    els.chatWorkspace.classList.toggle("hidden", viewName !== "chat");
+    els.settingsView.classList.toggle("hidden", viewName !== "settings");
+
+    els.navItems.forEach((btn) => {
+      const isActive = btn.dataset.navView === viewName;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-current", isActive ? "page" : "false");
+    });
+
+    if (viewName === "home") {
+      renderHomeView();
+    } else if (viewName === "settings") {
+      renderSettingsView();
+    }
+  }
+
+  function renderHomeView() {
+    renderUserAvatarEl(els.homeAvatar);
+    els.homeGreeting.textContent = `Hola, ${state.user.name}`;
+    const phonePart = state.user.phoneVerified && state.user.phone ? ` · ${state.user.phone}` : "";
+    els.homeBioText.textContent = `${state.user.bio || "Disponible"}${phonePart}`;
+
+    const totalUnread = state.chats.reduce((sum, c) => sum + (c.unread || 0), 0);
+    const totalMedia = state.chats.reduce(
+      (sum, c) => sum + c.messages.filter((m) => Boolean(m.image)).length,
+      0
+    );
+
+    els.statChatsCount.textContent = String(state.chats.length);
+    els.statUnreadCount.textContent = String(totalUnread);
+    els.statMediaCount.textContent = String(totalMedia);
+
+    const activeChat = getActiveChat();
+    els.qaLastChatName.textContent = activeChat
+      ? `Seguir en ${activeChat.name}`
+      : "Abre tu bandeja de chats";
+    els.qaPhoneStatus.textContent =
+      state.user.phoneVerified && state.user.phone
+        ? `Verificado: ${state.user.phone}`
+        : "Sin número vinculado";
+
+    const sorted = [...state.chats]
+      .sort((a, b) => {
+        const la = a.messages[a.messages.length - 1]?.timestamp || 0;
+        const lb = b.messages[b.messages.length - 1]?.timestamp || 0;
+        return lb - la;
+      })
+      .slice(0, 4);
+
+    if (sorted.length === 0) {
+      els.homeRecentChats.innerHTML = `<div class="empty-list-msg">No hay conversaciones todavía. Crea una con "+ Nuevo chat".</div>`;
+      return;
+    }
+
+    els.homeRecentChats.innerHTML = sorted
+      .map((chat) => {
+        const last = chat.messages[chat.messages.length - 1];
+        const preview = last
+          ? (last.isMe ? "Tú: " : "") + (last.text || "📷 Imagen")
+          : "Sin mensajes aún";
+        const timeStr = last ? formatChatListTime(last.timestamp) : "";
+        return `
+          <button type="button" class="recent-chat-card" data-home-chat-id="${escapeHtml(chat.id)}">
+            <span class="avatar avatar-md" style="background:${escapeHtml(chat.color)}">${escapeHtml(getInitials(chat.name))}</span>
+            <span class="recent-chat-info">
+              <span class="recent-chat-top">
+                <strong>${escapeHtml(chat.name)}</strong>
+                <small>${escapeHtml(timeStr)}</small>
+              </span>
+              <span class="recent-chat-preview">${escapeHtml(preview)}</span>
+            </span>
+            ${chat.unread > 0 ? `<span class="unread-badge">${chat.unread}</span>` : ""}
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  function renderSettingsView() {
+    renderUserAvatarEl(els.settingsAvatarPreview);
+    els.removeAvatarBtn.classList.toggle("hidden", !state.user.avatarImage);
+    els.settingsNameInput.value = state.user.name;
+    els.settingsBioInput.value = state.user.bio || "";
+
+    els.settingsColorSwatches.innerHTML = AVATAR_COLORS.map((color) => {
+      const active = (state.user.color || AVATAR_COLORS[0]).toLowerCase() === color.toLowerCase();
+      return `<button type="button" class="color-swatch-btn ${active ? "active" : ""}" data-avatar-color="${color}" style="background:${color}" aria-label="Color ${color}" aria-checked="${active}"></button>`;
+    }).join("");
+
+    if (state.user.phoneVerified && state.user.phone) {
+      els.settingsPhoneValue.textContent = state.user.phone;
+      els.settingsPhoneBadge.textContent = "Verificado";
+      els.settingsPhoneBadge.classList.add("verified");
+      els.settingsOpenPhoneBtn.textContent = "Cambiar";
+    } else {
+      els.settingsPhoneValue.textContent = "Sin número registrado";
+      els.settingsPhoneBadge.textContent = "Invitado";
+      els.settingsPhoneBadge.classList.remove("verified");
+      els.settingsOpenPhoneBtn.textContent = "Registrar";
+    }
+
+    const activeWp = state.settings.chatWallpaper || "default";
+    const items = [...WALLPAPERS];
+    if (state.settings.chatWallpaperImage) {
+      items.push({ id: "custom", label: "Foto propia" });
+    }
+    els.wallpaperPresetsGrid.innerHTML = items
+      .map((wp) => {
+        const isActive = activeWp === wp.id;
+        return `
+          <button type="button" class="wallpaper-preset-btn ${isActive ? "active" : ""}" data-wallpaper-id="${wp.id}" aria-checked="${isActive}">
+            <div class="wp-swatch" data-wallpaper="${wp.id}"></div>
+            <span>${escapeHtml(wp.label)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    els.settingsThemeToggle.checked = state.settings.theme === "dark";
+    els.settingsSoundToggle.checked = Boolean(state.settings.sound);
+    els.settingsAutoReplyToggle.checked = Boolean(state.settings.autoReply);
+    applyChatWallpaper();
   }
 
   // Registro de número de teléfono (IU 2 pasos)
@@ -730,6 +969,7 @@
 
     if (filtered.length === 0) {
       els.chatList.innerHTML = `<div class="empty-list-msg">No hay conversaciones que coincidan.</div>`;
+      updateNavUnreadBadge();
       return;
     }
 
