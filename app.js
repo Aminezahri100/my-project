@@ -685,7 +685,7 @@
             ? `<div class="media-grid">${images
                 .slice(-9)
                 .reverse()
-                .map((src) => `<img src="${src}" alt="Media compartida" data-lightbox-src="${src}" />`)
+                .map((src) => `<img src="${escapeHtml(src)}" alt="Media compartida" data-lightbox-src="${escapeHtml(src)}" />`)
                 .join("")}</div>`
             : `<p style="margin:0;font-size:0.84rem;color:var(--text-muted)">Todavía no hay imágenes en este chat.</p>`
         }
@@ -1344,6 +1344,16 @@
       if (e.target === els.lightboxModal) {
         els.lightboxModal.classList.add("hidden");
       }
+    });
+
+    // Cerrar modales y popovers con Escape
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      els.emojiPopover.classList.add("hidden");
+      els.reactionPicker.classList.add("hidden");
+      els.newChatModal.classList.add("hidden");
+      els.profileModal.classList.add("hidden");
+      els.lightboxModal.classList.add("hidden");
     });
 
     // Sincronización multi-pestaña
