@@ -680,6 +680,10 @@
       els.authPhoneInput.value = "";
     }
     els.authDisplayNameInput.value = state.user.name && state.user.name !== "Tú" ? state.user.name : "";
+    els.skipPhoneAuthBtn.textContent =
+      state.user.phoneVerified || state.user.authDismissed
+        ? "Cancelar"
+        : "Omitir por ahora y entrar al chat";
     els.phoneAuthOverlay.classList.remove("hidden");
     showAuthStep(1);
   }
@@ -1810,6 +1814,12 @@
     els.openPhoneRegBtn.addEventListener("click", () => {
       els.profileModal.classList.add("hidden");
       openPhoneAuth();
+    });
+
+    els.phoneAuthOverlay.addEventListener("click", (e) => {
+      if (e.target === els.phoneAuthOverlay && (state.user.phoneVerified || state.user.authDismissed)) {
+        closePhoneAuth();
+      }
     });
 
     // Registro de número de teléfono
